@@ -30,8 +30,7 @@ Regra geral: se a tarefa envolver mudanças no repo e não precisar de explicaç
 
 - Python 3.14 + `uv`
 - `fastmcp` e `fastmcp-tasks` (pre-release)
-- `nuttyum/` — pacote Python instalável (CLI `nuttyum`)
-- `nuttyum.py` — shim de compatibilidade
+- `src/nuttyum/` — pacote Python instalável (CLI `nuttyum`)
 - `agents.toml` — definição declarativa dos agentes
 - SQLite (stdlib `sqlite3`) — estado persistente em `.worktrees/nuttyum.sqlite3`
 
@@ -53,12 +52,6 @@ Via módulo:
 
 ```powershell
 uv run python -m nuttyum
-```
-
-Via shim (compatibilidade):
-
-```powershell
-uv run python nuttyum.py
 ```
 
 O servidor sobe em `http://127.0.0.1:8000/mcp`.
@@ -166,7 +159,7 @@ O texto da `task` é o único input que o subagente recebe. Escreve-o como se fo
 
 Exemplo de boa tarefa:
 
-> "Implementa a função `parse_agent_toml(path: Path) -> dict` no módulo `nuttyum/agents.py`. A função deve ler o ficheiro TOML e devolver um dicionário de `AgentDef`. Usa a stdlib `tomllib`. Mantém compatibilidade com `load_agents`. Adiciona um teste unitário em `tests/test_agents.py`. Quando terminares, chama `nuttyum_done` com o sumário das alterações."
+> "Implementa a função `parse_agent_toml(path: Path) -> dict` no módulo `src/nuttyum/agents.py`. A função deve ler o ficheiro TOML e devolver um dicionário de `AgentDef`. Usa a stdlib `tomllib`. Mantém compatibilidade com `load_agents`. Adiciona um teste unitário em `tests/test_agents.py`. Quando terminares, chama `nuttyum_done` com o sumário das alterações."
 
 Exemplo de má tarefa:
 

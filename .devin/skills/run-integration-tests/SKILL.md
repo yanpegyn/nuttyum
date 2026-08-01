@@ -7,7 +7,7 @@ description: Run the Nuttyum integration test suite (it/) that spins up the brid
 
 ## When to use
 
-- After changes to `nuttyum/server.py`, `agents.toml`, `sessions.py`, `worktree.py`, or `prompts.py`
+- After changes to `src/nuttyum/server.py`, `agents.toml`, `src/nuttyum/sessions.py`, `src/nuttyum/worktree.py`, or `src/nuttyum/prompts.py`
 - Before committing a feature that touches delegation, raise_hand/answer, cancel, merge, or parallel
 - To verify the bridge still works end-to-end with real agents
 

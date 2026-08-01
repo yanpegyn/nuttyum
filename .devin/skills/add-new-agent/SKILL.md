@@ -26,7 +26,7 @@ use_for = ["tarefas_rapidas"]  # descriptive tags
 limits = "optional note"
 ```
 
-**Available placeholders** (interpolated by `nuttyum/agents.py`):
+**Available placeholders** (interpolated by `src/nuttyum/agents.py`):
 
 | Placeholder | Replaced with |
 |-------------|---------------|

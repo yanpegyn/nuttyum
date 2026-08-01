@@ -4,7 +4,7 @@ Ponte MCP para comunicação e orquestração de ferramentas de IA CLI integrada
 
 ## O que já funciona
 
-- **Pacote instalável `nuttyum/`** com CLI própria (`nuttyum serve`, `nuttyum delegate`, `nuttyum status`, `nuttyum jobs`, `nuttyum logs`).
+- **Pacote instalável `src/nuttyum/`** com CLI própria (`nuttyum serve`, `nuttyum delegate`, `nuttyum status`, `nuttyum jobs`, `nuttyum logs`).
 - **Agentes declarativos em `agents.toml`** — adicione ou ajuste agentes sem mexer no código.
 - **Estado persistente em SQLite** — jobs, perguntas, respostas e resultados sobrevivem a reinícios do bridge.
 - **Sessões isoladas por tarefa** — cada delegação cria um `git worktree` em `.worktrees/<job-id>`.
@@ -18,7 +18,7 @@ Ponte MCP para comunicação e orquestração de ferramentas de IA CLI integrada
 ## Estrutura do projeto
 
 ```
-nuttyum/
+src/nuttyum/
   __init__.py
   __main__.py        # python -m nuttyum
   cli.py             # CLI argparse (nuttyum serve / delegate / status / jobs / logs)
@@ -27,7 +27,6 @@ nuttyum/
   worktree.py        # git worktree create/remove/commit/merge
   agents.py          # carrega agents.toml (stdlib tomllib)
   prompts.py         # build_prompt para subagentes
-nuttyum.py        # shim que roda nuttyum.server (compatibilidade)
 agents.toml          # definição declarativa dos agentes
 tests/               # testes unitários (agents, sessions, worktree)
 it/                  # testes de integração (agentes reais via subprocess)
@@ -74,12 +73,6 @@ Ou via módulo:
 
 ```powershell
 uv run python -m nuttyum
-```
-
-Ou via shim (compatibilidade):
-
-```powershell
-uv run python nuttyum.py
 ```
 
 O servidor fica em `http://127.0.0.1:8000/mcp`.

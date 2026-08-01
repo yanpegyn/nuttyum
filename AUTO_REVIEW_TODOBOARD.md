@@ -13,7 +13,6 @@ Legenda de status:
 
 - [x] `uv run nuttyum serve` sobe o servidor em `127.0.0.1:8000/mcp` sem erro
 - [x] `uv run python -m nuttyum` faz o mesmo (entry point do módulo)
-- [x] `uv run python nuttyum.py` faz o mesmo (shim de compatibilidade)
 - [x] `uv run nuttyum jobs` conecta ao bridge rodando e retorna JSON `{"jobs": []}`
 - [x] `uv run nuttyum status <job_id>` funciona contra bridge remoto
 - [x] `uv run nuttyum logs <job_id>` funciona contra bridge remoto

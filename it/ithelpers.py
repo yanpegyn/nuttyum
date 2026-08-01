@@ -25,7 +25,6 @@ if str(_IT_DIR) not in sys.path:
 from fastmcp import Client
 
 ROOT = _IT_DIR.parent
-BRIDGE_SCRIPT = ROOT / "nuttyum.py"
 
 
 def _free_port() -> int:
