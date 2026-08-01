@@ -79,7 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "discover":
-        return _run_discover(args)
+        _run_discover(args)
+        return 0
 
     # Remote commands talk to a running bridge over HTTP via FastMCP client.
     return _remote_command(args)
@@ -112,7 +113,7 @@ def _print_result(result) -> None:
         _print_json(result.data)
 
 
-def _run_discover(args: argparse.Namespace) -> int:
+def _run_discover(args: argparse.Namespace) -> None:
     """Run ``acp discover`` — local, no server needed."""
     from pathlib import Path
 
@@ -127,16 +128,15 @@ def _run_discover(args: argparse.Namespace) -> int:
     if args.verify:
         print("Verifying model lists...", file=sys.stderr)
         run_verify(agents_toml, output)
-        return 0
+        return
 
     if not args.force and is_cache_valid(output):
         print(f"Cache exists: {output}")
         print("Use --force for full refresh, or --verify to check model lists only.")
-        return 0
+        return
 
     print("Discovering agents...", file=sys.stderr)
     run_discover(agents_toml, output, force=args.force)
-    return 0
 
 
 def _remote_command(args: argparse.Namespace) -> int:

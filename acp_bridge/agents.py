@@ -107,6 +107,28 @@ class AgentDef:
         return [m for m in self.allowed_models if m in self.models]
 
 
+def _merge_discovered(agent: AgentDef, disc: dict[str, any]) -> None:
+    """Merge discovered data into an AgentDef."""
+    agent.available = disc.get("available")
+    agent.model_default = disc.get("model_default", "")
+    for k, v in disc.items():
+        if k in ("available", "model_default", "models"):
+            continue
+        if isinstance(v, str):
+            agent.discovered_extra[k] = v
+    for slug, model_cfg in disc.get("models", {}).items():
+        agent.models[slug] = ModelInfo(
+            slug=slug,
+            context_window=model_cfg.get("context_window"),
+            pricing=model_cfg.get("pricing", {}),
+            pricing_source=model_cfg.get("pricing_source", ""),
+            capabilities=model_cfg.get("capabilities", {}),
+            cost_benefit=model_cfg.get("cost_benefit"),
+            description=model_cfg.get("description", ""),
+            source=model_cfg.get("source", ""),
+        )
+
+
 def load_agents(
     toml_path: str | Path,
     discovered_path: str | Path | None = None,
@@ -137,24 +159,7 @@ def load_agents(
         # Merge discovered data
         disc = discovered.get(name, {})
         if disc:
-            agent.available = disc.get("available")
-            agent.model_default = disc.get("model_default", "")
-            for k, v in disc.items():
-                if k in ("available", "model_default", "models"):
-                    continue
-                if isinstance(v, str):
-                    agent.discovered_extra[k] = v
-            for slug, model_cfg in disc.get("models", {}).items():
-                agent.models[slug] = ModelInfo(
-                    slug=slug,
-                    context_window=model_cfg.get("context_window"),
-                    pricing=model_cfg.get("pricing", {}),
-                    pricing_source=model_cfg.get("pricing_source", ""),
-                    capabilities=model_cfg.get("capabilities", {}),
-                    cost_benefit=model_cfg.get("cost_benefit"),
-                    description=model_cfg.get("description", ""),
-                    source=model_cfg.get("source", ""),
-                )
+            _merge_discovered(agent, disc)
 
         agents[name] = agent
     return agents
