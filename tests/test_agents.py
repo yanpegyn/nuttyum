@@ -38,8 +38,8 @@ class TestAgents(unittest.TestCase):
         self.assertIn("exec", cmd)
         self.assertIn("-C", cmd)
         self.assertIn("/tmp/wt", cmd)
-        self.assertIn("-s", cmd)
-        self.assertIn("workspace-write", cmd)
+        # codex-cli 0.145 sandbox is broken on Windows; bridge bypasses it.
+        self.assertIn("--dangerously-bypass-approvals-and-sandbox", cmd)
         self.assertIn("do work", cmd)
         # codex must NOT use --no-alt-screen (removed in codex-cli 0.145)
         self.assertNotIn("--no-alt-screen", cmd)

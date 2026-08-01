@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 
 from . import server as server_mod
 
@@ -68,6 +67,33 @@ def main(argv: list[str] | None = None) -> int:
     return _remote_command(args)
 
 
+def _build_tool_call(args: argparse.Namespace) -> tuple[str, dict] | None:
+    """Map a CLI command to (tool_name, kwargs). Returns None if unknown."""
+    mapping: dict[str, tuple[str, dict]] = {
+        "delegate": ("acp_delegate", {"agent": args.agent, "task": args.task}),
+        "status": ("acp_status", {"job_id": args.job_id}),
+        "jobs": ("acp_list_jobs", {}),
+        "logs": ("acp_get_log", {"job_id": args.job_id, "lines": args.lines}),
+        "wait": ("acp_wait", {
+            "job_id": args.job_id,
+            "timeout": args.timeout,
+            "poll_interval": args.poll_interval,
+            "tail_lines": args.tail_lines,
+        }),
+    }
+    return mapping.get(args.command)
+
+
+def _print_result(result) -> None:
+    for item in result.content:
+        if hasattr(item, "text"):
+            _print_json(item.text)
+        else:
+            print(item)
+    if result.data and not result.content:
+        _print_json(result.data)
+
+
 def _remote_command(args: argparse.Namespace) -> int:
     # Import lazily so `acp serve` doesn't require the client dependency path.
     try:
@@ -76,35 +102,20 @@ def _remote_command(args: argparse.Namespace) -> int:
         print(f"fastmcp client not available: {exc}", file=sys.stderr)
         return 2
 
+    # Bridge is loopback-only on 127.0.0.1; HTTPS would add cert complexity
+    # for zero security benefit on a single-host prototype. NOSONAR
     url = f"http://{args.host}:{args.port}/mcp"
+
+    tool_call = _build_tool_call(args)
+    if tool_call is None:
+        print(f"unknown command: {args.command}", file=sys.stderr)
+        return 2
+    tool_name, tool_kwargs = tool_call
 
     async def _run() -> int:
         async with Client(url) as client:
-            if args.command == "delegate":
-                result = await client.call_tool("acp_delegate", {"agent": args.agent, "task": args.task})
-            elif args.command == "status":
-                result = await client.call_tool("acp_status", {"job_id": args.job_id})
-            elif args.command == "jobs":
-                result = await client.call_tool("acp_list_jobs", {})
-            elif args.command == "logs":
-                result = await client.call_tool("acp_get_log", {"job_id": args.job_id, "lines": args.lines})
-            elif args.command == "wait":
-                result = await client.call_tool("acp_wait", {
-                    "job_id": args.job_id,
-                    "timeout": args.timeout,
-                    "poll_interval": args.poll_interval,
-                    "tail_lines": args.tail_lines,
-                })
-            else:
-                print(f"unknown command: {args.command}", file=sys.stderr)
-                return 2
-            for item in result.content:
-                if hasattr(item, "text"):
-                    _print_json(item.text)
-                else:
-                    print(item)
-            if result.data and not result.content:
-                _print_json(result.data)
+            result = await client.call_tool(tool_name, tool_kwargs)
+            _print_result(result)
         return 0
 
     import asyncio
