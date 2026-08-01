@@ -190,15 +190,44 @@ def create_bridge(
     return mcp, bridge
 
 
+_JOB_NOT_FOUND = "job not found"
+
+_TERMINAL_STATES = frozenset({"completed", "failed", "cancelled", "unknown"})
+
+
+def _ok(payload: Any) -> str:
+    return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
+def _err(msg: str) -> str:
+    return json.dumps({"error": msg}, indent=2, ensure_ascii=False)
+
+
+def _job_or_err(bridge: Bridge, job_id: str) -> tuple[dict | None, str | None]:
+    """Return (job, None) or (None, error_json)."""
+    job = bridge.store.get_job(job_id)
+    if job is None:
+        return None, _err(_JOB_NOT_FOUND)
+    return job, None
+
+
+def _read_log_tail(log_file: str, lines: int) -> str:
+    """Return the last N lines of a log file, or empty string if missing."""
+    log_path = Path(log_file)
+    if not log_path.exists():
+        return ""
+    all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return "\n".join(all_lines[-lines:])
+
+
 def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
-    import json as _json
+    _register_query_tools(mcp, bridge)
+    _register_handoff_tools(mcp, bridge)
+    _register_orchestration_tools(mcp, bridge)
+    _register_observability_tools(mcp, bridge)
 
-    def _ok(payload: Any) -> str:
-        return _json.dumps(payload, indent=2, ensure_ascii=False)
 
-    def _err(msg: str) -> str:
-        return _json.dumps({"error": msg}, indent=2, ensure_ascii=False)
-
+def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_list_agents() -> str:
         """List available ACP agents and their recommended roles."""
@@ -249,9 +278,9 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     def acp_status(job_id: str) -> str:
         """Check the status of an ACP job."""
         bridge._refresh_process_status(job_id)
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
         return _ok(
             {
                 "job_id": job["job_id"],
@@ -282,25 +311,26 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
         call ``acp_answer`` then ``acp_wait`` again to continue waiting.
         This eliminates the need for sleep-polling from the Core side.
         """
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
 
-        terminal = {"completed", "failed", "cancelled", "unknown"}
-        elapsed = 0.0
-        while elapsed < timeout:
-            bridge._refresh_process_status(job_id)
-            job = bridge.store.get_job(job_id)
-            if job is None:
-                return _err("job disappeared during wait")
-            status = job["status"]
-            # Return early if the agent raised its hand so Core can answer.
-            if status not in terminal and job["pending_question"]:
-                break
-            if status in terminal:
-                break
-            await asyncio.sleep(poll_interval)
-            elapsed += poll_interval
+        timed_out = False
+        try:
+            async with asyncio.timeout(timeout):
+                while True:
+                    bridge._refresh_process_status(job_id)
+                    job = bridge.store.get_job(job_id)
+                    if job is None:
+                        return _err("job disappeared during wait")
+                    status = job["status"]
+                    if status in _TERMINAL_STATES:
+                        break
+                    if job["pending_question"]:
+                        break
+                    await asyncio.sleep(poll_interval)
+        except TimeoutError:
+            timed_out = True
 
         # Re-read final state and attach log tail.
         bridge._refresh_process_status(job_id)
@@ -308,14 +338,12 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
         if job is None:
             return _err("job disappeared during wait")
         status = job["status"]
-        reason = "terminal" if status in terminal else (
-            "raised_hand" if job["pending_question"] else "timeout"
-        )
-        log_text = ""
-        log_path = Path(job["log_file"])
-        if log_path.exists():
-            all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            log_text = "\n".join(all_lines[-tail_lines:])
+        if status in _TERMINAL_STATES:
+            reason = "terminal"
+        elif job["pending_question"]:
+            reason = "raised_hand"
+        else:
+            reason = "timeout"
         return _ok(
             {
                 "job_id": job_id,
@@ -326,8 +354,8 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
                 "result": job["result"],
                 "created_at": job["created_at"],
                 "finished_at": job["finished_at"],
-                "elapsed_seconds": round(elapsed, 1),
-                "log_tail": log_text,
+                "timed_out": timed_out,
+                "log_tail": _read_log_tail(job["log_file"], tail_lines),
             }
         )
 
@@ -342,14 +370,7 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
         for j in jobs:
             created = j.get("created_at")
             finished = j.get("finished_at")
-            duration = None
-            if created and finished:
-                try:
-                    duration = (
-                        datetime.fromisoformat(finished) - datetime.fromisoformat(created)
-                    ).total_seconds()
-                except ValueError:
-                    pass
+            duration = _compute_duration(created, finished)
             out.append(
                 {
                     "job_id": j["job_id"],
@@ -367,11 +388,25 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
             )
         return _ok({"jobs": out})
 
+
+def _compute_duration(created: str | None, finished: str | None) -> float | None:
+    """Compute duration in seconds from ISO timestamps, or None if invalid."""
+    if not (created and finished):
+        return None
+    try:
+        return (
+            datetime.fromisoformat(finished) - datetime.fromisoformat(created)
+        ).total_seconds()
+    except ValueError:
+        return None
+
+
+def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_raise_hand(job_id: str, question: str) -> str:
         """Called by an ACP agent to ask the Core for help."""
         if bridge.store.get_job(job_id) is None:
-            return _err("job not found")
+            return _err(_JOB_NOT_FOUND)
         bridge.store.raise_hand(job_id, question)
         return _ok({"job_id": job_id, "status": "question raised", "question": question})
 
@@ -379,7 +414,7 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     def acp_answer(job_id: str, answer: str) -> str:
         """Called by the Core to answer a raised hand."""
         if bridge.store.get_job(job_id) is None:
-            return _err("job not found")
+            return _err(_JOB_NOT_FOUND)
         bridge.store.answer(job_id, answer)
         return _ok({"job_id": job_id, "status": "answer delivered"})
 
@@ -392,28 +427,24 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     def acp_done(job_id: str, result: str) -> str:
         """Called by an ACP agent to finish a task."""
         if bridge.store.get_job(job_id) is None:
-            return _err("job not found")
+            return _err(_JOB_NOT_FOUND)
         bridge.store.set_result(job_id, result, status="completed")
         return _ok({"job_id": job_id, "status": "completed", "result": result})
 
     @mcp.tool()
     def acp_get_log(job_id: str, lines: int = 50) -> str:
         """Return the last N lines of an agent's output log."""
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
-        log_path = Path(job["log_file"])
-        if not log_path.exists():
-            return _ok({"job_id": job_id, "log": ""})
-        all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-        return _ok({"job_id": job_id, "log": "\n".join(all_lines[-lines:])})
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
+        return _ok({"job_id": job_id, "log": _read_log_tail(job["log_file"], lines)})
 
     @mcp.tool()
     def acp_terminal_command(job_id: str) -> str:
         """Return a command to tail the agent's log in a local terminal."""
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
         return _ok(
             {
                 "powershell": f"Get-Content -Path '{job['log_file']}' -Wait",
@@ -424,29 +455,15 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
             }
         )
 
-    # -- Fase 3: orchestration -------------------------------------------
 
+def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_cancel(job_id: str, remove_worktree: bool = False) -> str:
         """Cancel a running job: terminate the process and mark cancelled."""
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
-        p = bridge.processes.get(job_id)
-        msgs: list[str] = []
-        if p is not None:
-            try:
-                p.terminate()
-            except Exception as exc:
-                msgs.append(f"terminate: {exc}")
-            try:
-                p.wait(timeout=5)
-            except Exception:
-                try:
-                    p.kill()
-                except Exception as exc:
-                    msgs.append(f"kill: {exc}")
-            bridge.processes.pop(job_id, None)
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
+        msgs = _terminate_process(bridge, job_id)
         bridge.store.update_status(job_id, "cancelled", finished_at=_now())
         if remove_worktree:
             msgs.append(wt.remove_worktree(bridge.root, job_id, Path(job["worktree"])))
@@ -456,16 +473,16 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     def acp_pause(job_id: str) -> str:
         """Soft-pause a job: mark status as paused. The process keeps running."""
         if bridge.store.get_job(job_id) is None:
-            return _err("job not found")
+            return _err(_JOB_NOT_FOUND)
         bridge.store.update_status(job_id, "paused")
         return _ok({"job_id": job_id, "status": "paused", "note": "soft pause (status only)"})
 
     @mcp.tool()
     def acp_resume(job_id: str) -> str:
         """Resume a soft-paused job back to running."""
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
         if job["status"] != "paused":
             return _err(f"job is not paused (status={job['status']})")
         bridge.store.update_status(job_id, "running")
@@ -474,28 +491,12 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     async def acp_redelegate(job_id: str, new_task: str) -> str:
         """Create a new job that continues from the previous job's branch."""
-        old = bridge.store.get_job(job_id)
-        if old is None:
-            return _err("job not found")
+        old, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
         new_id = f"acp-{uuid.uuid4().hex[:8]}"
         max_turns = _estimate_max_turns(new_task)
-        # Create a worktree based on the old job's branch so work is preserved.
-        old_branch = f"acp/{job_id}"
-        new_branch = f"acp/{new_id}"
-        new_worktree = bridge.worktrees_dir / new_id
-        if new_worktree.exists():
-            import shutil
-            shutil.rmtree(new_worktree, ignore_errors=True)
-        import subprocess as _sp
-        r = _sp.run(
-            ["git", "worktree", "add", "-b", new_branch, str(new_worktree), old_branch],
-            cwd=bridge.root, capture_output=True, text=True,
-        )
-        if r.returncode != 0:
-            # fall back to base branch
-            new_worktree = await asyncio.to_thread(
-                wt.create_worktree, bridge.root, bridge.worktrees_dir, new_id
-            )
+        new_worktree = await _create_inherited_worktree(bridge, job_id, new_id)
         return _ok(bridge._start_process(old["agent"], new_task, new_id, new_worktree, max_turns))
 
     @mcp.tool()
@@ -506,8 +507,8 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
         Returns a list of job_ids.
         """
         try:
-            items = _json.loads(tasks)
-        except _json.JSONDecodeError as exc:
+            items = json.loads(tasks)
+        except json.JSONDecodeError as exc:
             return _err(f"invalid tasks JSON: {exc}")
         results = await asyncio.gather(
             *(bridge.delegate(it["agent"], it["task"]) for it in items),
@@ -524,15 +525,59 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_merge(job_id: str, target_branch: str = "main") -> str:
         """Merge the job's branch into target_branch (default main)."""
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job not found")
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
         # Commit pending changes in the worktree first.
         wt.commit_worktree(Path(job["worktree"]), message=f"ACP job {job_id} snapshot")
         return _ok(wt.merge_branch(bridge.root, job_id, target_branch))
 
-    # -- Fase 4: observability -------------------------------------------
 
+def _terminate_process(bridge: Bridge, job_id: str) -> list[str]:
+    """Terminate a job's subprocess and return any error messages."""
+    p = bridge.processes.get(job_id)
+    if p is None:
+        return []
+    msgs: list[str] = []
+    try:
+        p.terminate()
+    except Exception as exc:
+        msgs.append(f"terminate: {exc}")
+    try:
+        p.wait(timeout=5)
+    except Exception:
+        try:
+            p.kill()
+        except Exception as exc:
+            msgs.append(f"kill: {exc}")
+    bridge.processes.pop(job_id, None)
+    return msgs
+
+
+async def _create_inherited_worktree(bridge: Bridge, old_job_id: str, new_id: str) -> Path:
+    """Create a worktree based on the old job's branch, falling back to base."""
+    old_branch = f"acp/{old_job_id}"
+    new_branch = f"acp/{new_id}"
+    new_worktree = bridge.worktrees_dir / new_id
+    if new_worktree.exists():
+        import shutil
+        shutil.rmtree(new_worktree, ignore_errors=True)
+    r = await asyncio.to_thread(
+        subprocess.run,
+        ["git", "worktree", "add", "-b", new_branch, str(new_worktree), old_branch],
+        cwd=bridge.root,
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        # fall back to base branch
+        new_worktree = await asyncio.to_thread(
+            wt.create_worktree, bridge.root, bridge.worktrees_dir, new_id
+        )
+    return new_worktree
+
+
+def _register_observability_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_summary() -> str:
         """Return a summary of jobs by agent: counts, success rate, avg duration."""

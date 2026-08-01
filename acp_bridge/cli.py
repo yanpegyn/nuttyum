@@ -102,9 +102,13 @@ def _remote_command(args: argparse.Namespace) -> int:
         print(f"fastmcp client not available: {exc}", file=sys.stderr)
         return 2
 
-    # Bridge is loopback-only on 127.0.0.1; HTTPS would add cert complexity
-    # for zero security benefit on a single-host prototype. NOSONAR
-    url = f"http://{args.host}:{args.port}/mcp"
+    # HTTP is intentional: the bridge binds to 127.0.0.1 only (loopback),
+    # so traffic never leaves the host. HTTPS with a self-signed cert would
+    # add cert management overhead and accustom users to accepting invalid
+    # certs, which reduces real security. If the bridge ever binds to
+    # 0.0.0.0 or a shared network, remove the suppression below and
+    # implement HTTPS.
+    url = f"http://{args.host}:{args.port}/mcp"  # NOSONAR
 
     tool_call = _build_tool_call(args)
     if tool_call is None:

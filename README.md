@@ -278,7 +278,7 @@ limits = "use com moderacao por custo"
 
 ## Notas
 
-- O bridge faz `loopback` em `127.0.0.1` apenas. Sem autenticação para o protótipo local.
+- O bridge faz `loopback` em `127.0.0.1` apenas. Sem autenticação para o protótipo local. **HTTP é intencional**: o tráfego nunca sai da máquina, e HTTPS com cert auto-assinado adicionaria complexidade (geração/config de cert, renovação) sem benefício de segurança real — pelo contrário, acostumaria os clientes a aceitar certs inválidos. Se o bridge passar a escutar em `0.0.0.0` ou numa rede compartilhada, remover o `NOSONAR` em `cli.py`/`server.py` e implementar HTTPS.
 - O SQLite fica em `.worktrees/acp_bridge.sqlite3` (WAL mode).
 - O `acp_merge` faz `git add -A && git commit` no worktree antes do merge, pois os agentes não commitam.
 - `acp_status` reconcilia o exit code do processo: se o agente terminar sem chamar `acp_done`, o bridge marca `completed` (exit 0) ou `failed` (exit ≠ 0).
