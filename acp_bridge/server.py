@@ -247,6 +247,86 @@ def _suggest_delegation_plan(task: str) -> list[dict]:
     ]
 
 
+async def _wait_for_job(
+    bridge: Bridge, job_id: str, timeout: int, poll_interval: float, tail_lines: int
+) -> str:
+    """Block until a job terminates, raises hand, or times out. Returns JSON result."""
+    job, err = _job_or_err(bridge, job_id)
+    if err:
+        return err
+
+    timed_out = False
+    try:
+        async with asyncio.timeout(timeout):
+            while True:
+                bridge._refresh_process_status(job_id)
+                job = bridge.store.get_job(job_id)
+                if job is None:
+                    return _err("job disappeared during wait")
+                status = job["status"]
+                if status in _TERMINAL_STATES:
+                    break
+                if job["pending_question"]:
+                    break
+                await asyncio.sleep(poll_interval)
+    except TimeoutError:
+        timed_out = True
+
+    bridge._refresh_process_status(job_id)
+    job = bridge.store.get_job(job_id)
+    if job is None:
+        return _err("job disappeared during wait")
+    status = job["status"]
+    if status in _TERMINAL_STATES:
+        reason = "terminal"
+    elif job["pending_question"]:
+        reason = "raised_hand"
+    else:
+        reason = "timeout"
+    return _ok(
+        {
+            "job_id": job_id,
+            "agent": job["agent"],
+            "status": status,
+            "wait_reason": reason,
+            "pending_question": job["pending_question"],
+            "result": job["result"],
+            "created_at": job["created_at"],
+            "finished_at": job["finished_at"],
+            "timed_out": timed_out,
+            "log_tail": _read_log_tail(job["log_file"], tail_lines),
+        }
+    )
+
+
+def _list_all_jobs(bridge: Bridge) -> str:
+    """Refresh and list all jobs with computed durations."""
+    jobs = bridge.store.list_jobs()
+    for j in jobs:
+        bridge._refresh_process_status(j["job_id"])
+    jobs = bridge.store.list_jobs()
+    out = []
+    for j in jobs:
+        created = j.get("created_at")
+        finished = j.get("finished_at")
+        out.append(
+            {
+                "job_id": j["job_id"],
+                "agent": j["agent"],
+                "status": j["status"],
+                "pending_question": j["pending_question"],
+                "worktree": j["worktree"],
+                "pid": j["pid"],
+                "max_turns": j["max_turns"],
+                "cost_tier": j["cost_tier"],
+                "created_at": created,
+                "finished_at": finished,
+                "duration_seconds": _compute_duration(created, finished),
+            }
+        )
+    return _ok({"jobs": out})
+
+
 def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_list_agents() -> str:
@@ -314,82 +394,12 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         call ``acp_answer`` then ``acp_wait`` again to continue waiting.
         This eliminates the need for sleep-polling from the Core side.
         """
-        job, err = _job_or_err(bridge, job_id)
-        if err:
-            return err
-
-        timed_out = False
-        try:
-            async with asyncio.timeout(timeout):
-                while True:
-                    bridge._refresh_process_status(job_id)
-                    job = bridge.store.get_job(job_id)
-                    if job is None:
-                        return _err("job disappeared during wait")
-                    status = job["status"]
-                    if status in _TERMINAL_STATES:
-                        break
-                    if job["pending_question"]:
-                        break
-                    await asyncio.sleep(poll_interval)
-        except TimeoutError:
-            timed_out = True
-
-        # Re-read final state and attach log tail.
-        bridge._refresh_process_status(job_id)
-        job = bridge.store.get_job(job_id)
-        if job is None:
-            return _err("job disappeared during wait")
-        status = job["status"]
-        if status in _TERMINAL_STATES:
-            reason = "terminal"
-        elif job["pending_question"]:
-            reason = "raised_hand"
-        else:
-            reason = "timeout"
-        return _ok(
-            {
-                "job_id": job_id,
-                "agent": job["agent"],
-                "status": status,
-                "wait_reason": reason,
-                "pending_question": job["pending_question"],
-                "result": job["result"],
-                "created_at": job["created_at"],
-                "finished_at": job["finished_at"],
-                "timed_out": timed_out,
-                "log_tail": _read_log_tail(job["log_file"], tail_lines),
-            }
-        )
+        return await _wait_for_job(bridge, job_id, timeout, poll_interval, tail_lines)
 
     @mcp.tool()
     def acp_list_jobs() -> str:
         """List all ACP jobs and their status."""
-        jobs = bridge.store.list_jobs()
-        for j in jobs:
-            bridge._refresh_process_status(j["job_id"])
-        jobs = bridge.store.list_jobs()
-        out = []
-        for j in jobs:
-            created = j.get("created_at")
-            finished = j.get("finished_at")
-            duration = _compute_duration(created, finished)
-            out.append(
-                {
-                    "job_id": j["job_id"],
-                    "agent": j["agent"],
-                    "status": j["status"],
-                    "pending_question": j["pending_question"],
-                    "worktree": j["worktree"],
-                    "pid": j["pid"],
-                    "max_turns": j["max_turns"],
-                    "cost_tier": j["cost_tier"],
-                    "created_at": created,
-                    "finished_at": finished,
-                    "duration_seconds": duration,
-                }
-            )
-        return _ok({"jobs": out})
+        return _list_all_jobs(bridge)
 
 
 def _compute_duration(created: str | None, finished: str | None) -> float | None:
