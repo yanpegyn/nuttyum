@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 
+from . import rankings as rankings_mod
 from . import server as server_mod
 
 
@@ -27,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     p_serve = sub.add_parser("serve", help="Start the MCP HTTP server.")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8000)
+
+    p_rankings = sub.add_parser("rankings", help="Start the standalone model rankings HTTP server.")
+    p_rankings.add_argument("--host", default="127.0.0.1")
+    p_rankings.add_argument("--port", type=int, default=8001)
 
     p_delegate = sub.add_parser("delegate", help="Delegate a task to an agent.")
     p_delegate.add_argument("agent", help="Agent name (e.g. vibe, codex).")
@@ -81,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "serve":
         server_mod.run(host=args.host, port=args.port)
+        return 0
+
+    if args.command == "rankings":
+        rankings_mod.run_rankings_server(host=args.host, port=args.port)
         return 0
 
     if args.command == "discover":

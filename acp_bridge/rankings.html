@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ACP Bridge - Model Rankings</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-primary: #1a1a2e;
+            --bg-card: #16213e;
+            --text-primary: #e0e0e0;
+            --text-secondary: #a0a0a0;
+            --accent: #0f3460;
+            --devin: #e94560;
+            --codex: #0f3460;
+            --vibe: #533483;
+            --openrouter: #2d4a6b;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* Summary Card */
+        .summary-card {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .summary-item {
+            text-align: center;
+        }
+
+        .summary-item .label {
+            font-size: 14px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .summary-item .value {
+            font-size: 28px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .summary-item .timestamp {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 4px;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            background: var(--bg-card);
+            border: none;
+            color: var(--text-secondary);
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+        }
+
+        .tab:hover {
+            background: var(--accent);
+            color: var(--text-primary);
+        }
+
+        .tab.active {
+            background: var(--accent);
+            color: white;
+        }
+
+        /* Chart Container */
+        .chart-container {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .chart-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+        }
+
+        .chart-wrapper {
+            position: relative;
+            height: 500px;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-secondary);
+            font-size: 16px;
+        }
+
+        .empty-state code {
+            background: var(--bg-primary);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-family: monospace;
+            color: var(--text-primary);
+        }
+
+        /* Table */
+        .table-container {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            overflow-x: auto;
+        }
+
+        .table-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th {
+            text-align: left;
+            padding: 12px 16px;
+            background: var(--bg-primary);
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+
+        td {
+            padding: 14px 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            font-size: 14px;
+        }
+
+        tr:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        /* Agent Badges */
+        .agent-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .agent-devin { background: var(--devin); color: white; }
+        .agent-codex { background: var(--codex); color: white; }
+        .agent-vibe { background: var(--vibe); color: white; }
+        .agent-openrouter { background: var(--openrouter); color: white; }
+
+        /* Rank Badge */
+        .rank-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: white;
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .rank-badge.gold { background: #ffd700; color: #1a1a2e; }
+        .rank-badge.silver { background: #c0c0c0; color: #1a1a2e; }
+        .rank-badge.bronze { background: #cd7f32; color: white; }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .summary-card {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .tabs {
+                gap: 2px;
+            }
+
+            .tab {
+                padding: 10px 16px;
+                font-size: 13px;
+            }
+
+            .chart-wrapper {
+                height: 400px;
+            }
+
+            th, td {
+                padding: 10px 12px;
+                font-size: 13px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .summary-card {
+                grid-template-columns: 1fr;
+            }
+
+            body {
+                padding: 10px;
+            }
+
+            .chart-wrapper {
+                height: 350px;
+            }
+        }
+
+        /* Loading */
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top-color: var(--text-primary);
+            animation: spin 1s ease-in-out infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Format helpers */
+        .price-cell {
+            white-space: nowrap;
+        }
+
+        .capability-bar {
+            display: flex;
+            gap: 8px;
+        }
+
+        .capability-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+        }
+
+        .capability-icon {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            font-weight: 600;
+        }
+
+        .needs-discover {
+            text-align: center;
+            padding: 40px;
+            color: var(--text-secondary);
+        }
+
+        .needs-discover code {
+            background: var(--bg-primary);
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-family: monospace;
+            color: var(--text-primary);
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Summary Card -->
+        <div class="summary-card" id="summaryCard" style="display: none;">
+            <div class="summary-item">
+                <div class="label">Total Models</div>
+                <div class="value" id="totalModels">0</div>
+            </div>
+            <div class="summary-item">
+                <div class="label">Total Agents</div>
+                <div class="value" id="totalAgents">0</div>
+            </div>
+            <div class="summary-item">
+                <div class="label">Generated At</div>
+                <div class="value timestamp" id="generatedAt">-</div>
+            </div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="tabs">
+            <button class="tab active" data-tab="overall">Overall</button>
+            <button class="tab" data-tab="coding">Coding</button>
+            <button class="tab" data-tab="reasoning">Reasoning</button>
+            <button class="tab" data-tab="tool_use">Tool Use</button>
+            <button class="tab" data-tab="cost_benefit">Cost/Benefit</button>
+            <button class="tab" data-tab="context_window">Context Window</button>
+            <button class="tab" data-tab="pricing">Pricing</button>
+        </div>
+
+        <!-- Chart Container -->
+        <div class="chart-container">
+            <h2 class="chart-title" id="chartTitle">Overall Rankings</h2>
+            <div class="chart-wrapper">
+                <canvas id="rankingChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Table Container -->
+        <div class="table-container">
+            <h2 class="table-title">Model Details</h2>
+            <table id="modelsTable">
+                <thead>
+                    <tr>
+                        <th>Rank</th>
+                        <th>Slug</th>
+                        <th>Agent</th>
+                        <th>Description</th>
+                        <th>Context</th>
+                        <th>Pricing</th>
+                        <th>Capabilities</th>
+                        <th>Cost/Benefit</th>
+                    </tr>
+                </thead>
+                <tbody id="tableBody">
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Empty State -->
+        <div class="needs-discover" id="emptyState">
+            No data. Run <code>uv run acp discover --force</code> first.
+        </div>
+    </div>
+
+    <script>
+        // Agent colors mapping
+        const AGENT_COLORS = {
+            'devin': '#e94560',
+            'codex': '#0f3460',
+            'vibe': '#533483',
+            'openrouter': '#2d4a6b'
+        };
+
+        // Tab configurations
+        const TAB_CONFIGS = {
+            'overall': {
+                name: 'Overall',
+                key: (m) => (m.capabilities.reasoning + m.capabilities.code_quality + m.capabilities.tool_use) / 3,
+                sort: 'desc'
+            },
+            'coding': {
+                name: 'Coding',
+                key: (m) => m.capabilities.code_quality,
+                sort: 'desc'
+            },
+            'reasoning': {
+                name: 'Reasoning',
+                key: (m) => m.capabilities.reasoning,
+                sort: 'desc'
+            },
+            'tool_use': {
+                name: 'Tool Use',
+                key: (m) => m.capabilities.tool_use,
+                sort: 'desc'
+            },
+            'cost_benefit': {
+                name: 'Cost/Benefit',
+                key: (m) => m.cost_benefit,
+                sort: 'desc'
+            },
+            'context_window': {
+                name: 'Context Window',
+                key: (m) => m.context_window,
+                sort: 'desc'
+            },
+            'pricing': {
+                name: 'Pricing',
+                key: (m) => m.pricing.completion_per_mt,
+                sort: 'asc'
+            }
+        };
+
+        let rankingsData = null;
+        let currentChart = null;
+        let currentTab = 'overall';
+
+        // Fetch data
+        async function fetchData() {
+            try {
+                const response = await fetch('/api/rankings');
+                if (!response.ok) {
+                    throw new Error('Failed to fetch rankings');
+                }
+                rankingsData = await response.json();
+                
+                if (!rankingsData.models || rankingsData.models.length === 0) {
+                    document.getElementById('emptyState').style.display = 'block';
+                    return;
+                }
+
+                document.getElementById('emptyState').style.display = 'none';
+                renderPage();
+            } catch (error) {
+                console.error('Error fetching rankings:', error);
+                document.getElementById('emptyState').innerHTML = `
+                    <p>Error loading data: ${error.message}</p>
+                    <p>Make sure the bridge is running: <code>uv run acp serve</code></p>
+                `;
+            }
+        }
+
+        // Render the entire page
+        function renderPage() {
+            renderSummary();
+            renderTabs();
+            switchTab(currentTab);
+        }
+
+        // Render summary card
+        function renderSummary() {
+            const summaryCard = document.getElementById('summaryCard');
+            summaryCard.style.display = 'grid';
+            
+            const models = rankingsData.models;
+            const uniqueAgents = new Set(models.map(m => m.agent));
+            
+            document.getElementById('totalModels').textContent = models.length;
+            document.getElementById('totalAgents').textContent = uniqueAgents.size;
+            document.getElementById('generatedAt').textContent = 
+                new Date(rankingsData.generated_at).toLocaleString();
+        }
+
+        // Render tabs
+        function renderTabs() {
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.onclick = () => switchTab(tab.dataset.tab);
+            });
+        }
+
+        // Switch active tab
+        function switchTab(tabId) {
+            currentTab = tabId;
+            
+            // Update tab styles
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.classList.toggle('active', tab.dataset.tab === tabId);
+            });
+            
+            // Update chart
+            updateChart();
+            
+            // Update table
+            updateTable();
+            
+            // Update title
+            document.getElementById('chartTitle').textContent = 
+                TAB_CONFIGS[tabId].name + ' Rankings';
+        }
+
+        // Update chart based on current tab
+        function updateChart() {
+            const models = [...rankingsData.models];
+            const config = TAB_CONFIGS[currentTab];
+            
+            // Sort models
+            models.sort((a, b) => {
+                const aVal = config.key(a);
+                const bVal = config.key(b);
+                if (config.sort === 'asc') {
+                    return aVal - bVal;
+                } else {
+                    return bVal - aVal;
+                }
+            });
+
+            // Format labels based on tab
+            const labels = models.map(m => {
+                if (currentTab === 'context_window') {
+                    const ctx = m.context_window;
+                    if (ctx >= 1000000) return `${(ctx / 1000000).toFixed(1)}M`;
+                    if (ctx >= 1000) return `${(ctx / 1000).toFixed(0)}K`;
+                    return ctx.toString();
+                }
+                if (currentTab === 'pricing') {
+                    return `$${m.pricing.completion_per_mt.toFixed(2)}`;
+                }
+                return m.slug;
+            });
+
+            const values = models.map(m => config.key(m));
+            const colors = models.map(m => AGENT_COLORS[m.agent] || '#888888');
+
+            // Destroy existing chart if it exists
+            if (currentChart) {
+                currentChart.destroy();
+            }
+
+            const ctx = document.getElementById('rankingChart').getContext('2d');
+            
+            currentChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: models.map(m => m.slug),
+                    datasets: [{
+                        label: config.name,
+                        data: values,
+                        backgroundColor: colors,
+                        borderRadius: 6,
+                        barThickness: 20
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => {
+                                    const model = models[context.dataIndex];
+                                    let label = model.description || model.slug;
+                                    
+                                    if (currentTab === 'overall') {
+                                        label += ` - Score: ${values[context.dataIndex].toFixed(2)}`;
+                                    } else if (currentTab === 'context_window') {
+                                        label += ` - ${model.context_window.toLocaleString()} tokens`;
+                                    } else if (currentTab === 'pricing') {
+                                        label += ` - $${model.pricing.completion_per_mt}/MT`;
+                                    } else if (currentTab === 'cost_benefit') {
+                                        label += ` - CB: ${model.cost_benefit.toFixed(2)}`;
+                                    } else {
+                                        label += ` - ${capitalize(currentTab)}: ${values[context.dataIndex].toFixed(2)}`;
+                                    }
+                                    
+                                    return [
+                                        label,
+                                        `Agent: ${capitalize(model.agent)}`
+                                    ];
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            beginAtZero: currentTab !== 'context_window' && currentTab !== 'pricing',
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.1)'
+                            },
+                            ticks: {
+                                color: '#e0e0e0'
+                            }
+                        },
+                        y: {
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.1)'
+                            },
+                            ticks: {
+                                color: '#e0e0e0'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Update table based on current tab
+        function updateTable() {
+            const tbody = document.getElementById('tableBody');
+            const models = [...rankingsData.models];
+            const config = TAB_CONFIGS[currentTab];
+            
+            // Sort models
+            models.sort((a, b) => {
+                const aVal = config.key(a);
+                const bVal = config.key(b);
+                if (config.sort === 'asc') {
+                    return aVal - bVal;
+                } else {
+                    return bVal - aVal;
+                }
+            });
+
+            tbody.innerHTML = models.map((model, index) => {
+                const agentClass = `agent-${model.agent}`;
+                const rankClass = getRankClass(index);
+                
+                // Format context window
+                const context = formatContext(model.context_window);
+                
+                // Format pricing
+                const pricing = `$${model.pricing.prompt_per_mt}/$${model.pricing.completion_per_mt}`;
+                
+                // Format capabilities
+                const capabilities = `
+                    <div class="capability-bar">
+                        <span class="capability-item">
+                            <span class="capability-icon" style="background: var(--devin);">R</span>
+                            ${model.capabilities.reasoning.toFixed(1)}
+                        </span>
+                        <span class="capability-item">
+                            <span class="capability-icon" style="background: var(--codex);">C</span>
+                            ${model.capabilities.code_quality.toFixed(1)}
+                        </span>
+                        <span class="capability-item">
+                            <span class="capability-icon" style="background: var(--vibe);">T</span>
+                            ${model.capabilities.tool_use.toFixed(1)}
+                        </span>
+                    </div>
+                `;
+                
+                return `
+                    <tr>
+                        <td><span class="rank-badge ${rankClass}">${index + 1}</span></td>
+                        <td><code style="font-family: monospace; background: var(--bg-primary); padding: 4px 8px; border-radius: 4px;">${model.slug}</code></td>
+                        <td><span class="agent-badge ${agentClass}">${model.agent}</span></td>
+                        <td>${model.description || model.slug}</td>
+                        <td>${context}</td>
+                        <td class="price-cell">${pricing}</td>
+                        <td>${capabilities}</td>
+                        <td>${model.cost_benefit ? model.cost_benefit.toFixed(2) : '-'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // Helper functions
+        function capitalize(str) {
+            return str.replace(/\b\w/g, l => l.toUpperCase());
+        }
+
+        function getRankClass(index) {
+            if (index === 0) return 'gold';
+            if (index === 1) return 'silver';
+            if (index === 2) return 'bronze';
+            return '';
+        }
+
+        function formatContext(ctx) {
+            if (ctx >= 1000000) return `${(ctx / 1000000).toFixed(1)}M`;
+            if (ctx >= 1000) return `${(ctx / 1000).toFixed(0)}K`;
+            return ctx.toString();
+        }
+
+        // Initialize
+        window.addEventListener('DOMContentLoaded', fetchData);
+    </script>
+</body>
+</html>
