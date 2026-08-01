@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import uuid
@@ -230,11 +231,16 @@ async def acp_delegate(agent: str, task: str) -> str:
         encoding="utf-8",
     )
     f = open(log_file, "a", encoding="utf-8")
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    env["NO_COLOR"] = "1"
     process = subprocess.Popen(
         cmd,
         stdout=f,
         stderr=subprocess.STDOUT,
         cwd=worktree,
+        env=env,
     )
     # we intentionally do not close f; the child keeps it open via dup
 
