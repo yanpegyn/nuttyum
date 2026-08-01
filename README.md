@@ -58,6 +58,7 @@ AUTO_REVIEW_TODOBOARD.md  # checklist de revisão com resultados dos testes
 | `acp_delegate_parallel` | Dispara múltiplos jobs concorrentes (JSON) |
 | `acp_merge` | Faz merge do branch do job em `main` |
 | `acp_summary` | Resumo por agente: total, sucesso, tempo médio |
+| `acp_cleanup` | Remove worktrees/logs de jobs terminados (preserva SQLite) |
 
 ## Quick start
 

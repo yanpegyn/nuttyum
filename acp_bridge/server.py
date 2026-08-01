@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import subprocess
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -663,14 +664,71 @@ async def _create_inherited_worktree(bridge: Bridge, old_job_id: str, new_id: st
     return new_worktree
 
 
+def _cleanup_terminated_worktrees(bridge: Bridge, older_than_seconds: float = 0) -> dict:
+    """Remove worktrees for jobs in terminal states. Returns summary dict."""
+    import shutil
+    jobs = bridge.store.list_jobs()
+    removed, kept, errors = [], [], []
+    now = datetime.now()
+    for j in jobs:
+        if j["status"] not in _TERMINAL_STATES:
+            kept.append(j["job_id"])
+            continue
+        # Skip if not old enough (avoid nuking a worktree mid-result-read).
+        finished = j.get("finished_at")
+        if older_than_seconds > 0 and finished:
+            try:
+                age = (now - datetime.fromisoformat(finished)).total_seconds()
+                if age < older_than_seconds:
+                    kept.append(j["job_id"])
+                    continue
+            except ValueError:
+                pass
+        wt_path = Path(j["worktree"])
+        if wt_path.exists():
+            try:
+                shutil.rmtree(wt_path, ignore_errors=False)
+                removed.append(j["job_id"])
+            except OSError as exc:
+                errors.append({"job_id": j["job_id"], "error": str(exc)})
+        else:
+            # Already gone — count as removed (idempotent).
+            removed.append(j["job_id"])
+        # Also remove the log file.
+        log_path = Path(j["log_file"])
+        if log_path.exists():
+            try:
+                log_path.unlink()
+            except OSError:
+                pass
+    return {"removed": removed, "kept_running": kept, "errors": errors}
+
+
 def _register_observability_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_summary() -> str:
         """Return a summary of jobs by agent: counts, success rate, avg duration."""
         return _ok(bridge.store.summary())
 
+    @mcp.tool()
+    def acp_cleanup(older_than_seconds: int = 0) -> str:
+        """Remove worktrees and logs for terminated jobs (completed/failed/cancelled).
+
+        ``older_than_seconds`` (default 0 = immediate) delays cleanup so the
+        Core can read the result/log before the worktree is nuked.
+        Running jobs are never touched. The SQLite record is preserved for
+        ``acp_list_jobs`` and ``acp_summary``.
+        """
+        return _ok(_cleanup_terminated_worktrees(bridge, older_than_seconds))
+
 
 def run(host: str = "127.0.0.1", port: int = 8000) -> None:
     """Start the ACP Bridge MCP server over Streamable HTTP."""
-    mcp, _bridge = create_bridge()
+    mcp, bridge = create_bridge()
+    # Auto-cleanup: remove worktrees from terminated jobs of previous sessions.
+    # Anything older than 60s is safe — the Core already read the result.
+    cleaned = _cleanup_terminated_worktrees(bridge, older_than_seconds=60)
+    if cleaned["removed"]:
+        print(f"[cleanup] Removed {len(cleaned['removed'])} stale worktrees",
+              file=sys.stderr)
     mcp.run(transport="http", host=host, port=port)

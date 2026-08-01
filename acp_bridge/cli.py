@@ -72,6 +72,11 @@ def main(argv: list[str] | None = None) -> int:
         "Does NOT re-fetch pricing/benchmarks. New models are added without pricing.",
     )
 
+    p_cleanup = sub.add_parser("cleanup", help="Remove worktrees/logs for terminated jobs.")
+    p_cleanup.add_argument("--older-than", type=int, default=0, help="Only clean jobs finished at least N seconds ago (default 0 = immediate).")
+    p_cleanup.add_argument("--host", default="127.0.0.1")
+    p_cleanup.add_argument("--port", type=int, default=8000)
+
     args = parser.parse_args(argv)
 
     if args.command == "serve":
@@ -99,6 +104,7 @@ def _build_tool_call(args: argparse.Namespace) -> tuple[str, dict] | None:
             "poll_interval": args.poll_interval,
             "tail_lines": args.tail_lines,
         }),
+        "cleanup": ("acp_cleanup", {"older_than_seconds": args.older_than}),
     }
     return mapping.get(args.command)
 

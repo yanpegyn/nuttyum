@@ -89,7 +89,12 @@ uv run acp discover [--force]             # descobre agentes, modelos, pricing e
 uv run acp delegate <agent> <task>        # delega uma tarefa
 uv run acp status <job_id>                # status de um job
 uv run acp wait <job_id> [--timeout 120]  # bloqueia até terminar/raise_hand/timeout
+uv run acp cleanup [--older-than 60]      # remove worktrees/logs de jobs terminados
 uv run acp jobs                           # lista todos os jobs
+
+> **Auto-cleanup:** o bridge remove automaticamente worktrees de jobs
+> terminados ao iniciar (`acp serve`). Worktrees de jobs com menos de 60s
+> de término são preservados para dar tempo ao Core de ler o resultado.
 uv run acp logs <job_id> [--lines N]      # últimas linhas do log
 ```
 
@@ -176,6 +181,7 @@ permitidos. O `acp_delegate(agent, task, model=...)` valida o modelo contra
 - `acp_delegate_parallel(tasks_json)` — dispara múltiplos jobs concorrentes
 - `acp_merge(job_id, target_branch?)` — merge do branch do job em `main`
 - `acp_summary()` — resumo por agente: total, sucesso, tempo médio
+- `acp_cleanup(older_than_seconds=0)` — remove worktrees e logs de jobs terminados (completed/failed/cancelled); jobs em running nunca são tocados; registro SQLite preservado
 
 ## Typical flow
 
