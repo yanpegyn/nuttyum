@@ -227,6 +227,26 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
     _register_observability_tools(mcp, bridge)
 
 
+def _suggest_delegation_plan(task: str) -> list[dict]:
+    """Build a delegation plan based on task keywords."""
+    task_l = task.lower()
+    if any(w in task_l for w in ("refactor", "pesquisar", "simples", "buscar", "explorar")):
+        return [
+            {"agent": "vibe", "subtask": f"Explorar e gerar esqueleto: {task}"},
+            {"agent": "devin", "subtask": "Revisar e integrar"},
+        ]
+    if any(w in task_l for w in ("implementar", "sistema", "arquitetura", "complexo")):
+        return [
+            {"agent": "vibe", "subtask": "Pesquisar libs e criar esqueleto"},
+            {"agent": "codex", "subtask": f"Implementar logica principal: {task}"},
+            {"agent": "devin", "subtask": "Revisar e integrar"},
+        ]
+    return [
+        {"agent": "vibe", "subtask": task},
+        {"agent": "devin", "subtask": "Revisar"},
+    ]
+
+
 def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_list_agents() -> str:
@@ -236,24 +256,7 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_suggest_delegation(task: str) -> str:
         """Suggest a delegation plan for a high-level task."""
-        task_l = task.lower()
-        if any(w in task_l for w in ("refactor", "pesquisar", "simples", "buscar", "explorar")):
-            plan = [
-                {"agent": "vibe", "subtask": f"Explorar e gerar esqueleto: {task}"},
-                {"agent": "devin", "subtask": "Revisar e integrar"},
-            ]
-        elif any(w in task_l for w in ("implementar", "sistema", "arquitetura", "complexo")):
-            plan = [
-                {"agent": "vibe", "subtask": "Pesquisar libs e criar esqueleto"},
-                {"agent": "codex", "subtask": f"Implementar logica principal: {task}"},
-                {"agent": "devin", "subtask": "Revisar e integrar"},
-            ]
-        else:
-            plan = [
-                {"agent": "vibe", "subtask": task},
-                {"agent": "devin", "subtask": "Revisar"},
-            ]
-        return _ok({"plan": plan})
+        return _ok({"plan": _suggest_delegation_plan(task)})
 
     @mcp.tool()
     def acp_estimate_turns(task: str) -> str:
@@ -456,6 +459,25 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
         )
 
 
+async def _delegate_parallel(bridge: Bridge, tasks: str) -> str:
+    """Parse tasks JSON and delegate them concurrently, returning results."""
+    try:
+        items = json.loads(tasks)
+    except json.JSONDecodeError as exc:
+        return _err(f"invalid tasks JSON: {exc}")
+    results = await asyncio.gather(
+        *(bridge.delegate(it["agent"], it["task"]) for it in items),
+        return_exceptions=True,
+    )
+    out = []
+    for it, res in zip(items, results):
+        if isinstance(res, Exception):
+            out.append({"agent": it.get("agent"), "task": it.get("task"), "error": str(res)})
+        else:
+            out.append(res)
+    return _ok({"jobs": out})
+
+
 def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_cancel(job_id: str, remove_worktree: bool = False) -> str:
@@ -506,21 +528,7 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         ``tasks`` is a JSON array of ``{"agent": ..., "task": ...}`` objects.
         Returns a list of job_ids.
         """
-        try:
-            items = json.loads(tasks)
-        except json.JSONDecodeError as exc:
-            return _err(f"invalid tasks JSON: {exc}")
-        results = await asyncio.gather(
-            *(bridge.delegate(it["agent"], it["task"]) for it in items),
-            return_exceptions=True,
-        )
-        out = []
-        for it, res in zip(items, results):
-            if isinstance(res, Exception):
-                out.append({"agent": it.get("agent"), "task": it.get("task"), "error": str(res)})
-            else:
-                out.append(res)
-        return _ok({"jobs": out})
+        return await _delegate_parallel(bridge, tasks)
 
     @mcp.tool()
     def acp_merge(job_id: str, target_branch: str = "main") -> str:
