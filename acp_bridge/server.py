@@ -247,35 +247,29 @@ def _suggest_delegation_plan(task: str) -> list[dict]:
     ]
 
 
-async def _wait_for_job(
-    bridge: Bridge, job_id: str, timeout: int, poll_interval: float, tail_lines: int
-) -> str:
-    """Block until a job terminates, raises hand, or times out. Returns JSON result."""
-    job, err = _job_or_err(bridge, job_id)
-    if err:
-        return err
+async def _poll_until_settled(
+    bridge: Bridge, job_id: str, poll_interval: float
+) -> dict | None:
+    """Poll a job until it reaches a terminal state or raises its hand.
 
-    timed_out = False
-    try:
-        async with asyncio.timeout(timeout):
-            while True:
-                bridge._refresh_process_status(job_id)
-                job = bridge.store.get_job(job_id)
-                if job is None:
-                    return _err("job disappeared during wait")
-                status = job["status"]
-                if status in _TERMINAL_STATES:
-                    break
-                if job["pending_question"]:
-                    break
-                await asyncio.sleep(poll_interval)
-    except TimeoutError:
-        timed_out = True
+    Returns the final job dict, or None if the job disappears.
+    Does NOT manage timeout — the caller is responsible for that
+    via ``asyncio.timeout()`` (structured concurrency).
+    """
+    while True:
+        bridge._refresh_process_status(job_id)
+        job = bridge.store.get_job(job_id)
+        if job is None:
+            return None
+        if job["status"] in _TERMINAL_STATES:
+            return job
+        if job["pending_question"]:
+            return job
+        await asyncio.sleep(poll_interval)
 
-    bridge._refresh_process_status(job_id)
-    job = bridge.store.get_job(job_id)
-    if job is None:
-        return _err("job disappeared during wait")
+
+def _build_wait_result(job_id: str, job: dict, timed_out: bool, tail_lines: int) -> str:
+    """Build the JSON result for acp_wait from the final job state."""
     status = job["status"]
     if status in _TERMINAL_STATES:
         reason = "terminal"
@@ -385,7 +379,10 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     async def acp_wait(
-        job_id: str, timeout: int = 120, poll_interval: float = 0.5, tail_lines: int = 50
+        job_id: str,
+        max_wait_seconds: int = 120,
+        poll_interval: float = 0.5,
+        tail_lines: int = 50,
     ) -> str:
         """Block until a job reaches a terminal state, the agent raises its hand, or timeout.
 
@@ -394,7 +391,22 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         call ``acp_answer`` then ``acp_wait`` again to continue waiting.
         This eliminates the need for sleep-polling from the Core side.
         """
-        return await _wait_for_job(bridge, job_id, timeout, poll_interval, tail_lines)
+        job, err = _job_or_err(bridge, job_id)
+        if err:
+            return err
+
+        timed_out = False
+        try:
+            async with asyncio.timeout(max_wait_seconds):
+                job = await _poll_until_settled(bridge, job_id, poll_interval)
+        except TimeoutError:
+            timed_out = True
+            bridge._refresh_process_status(job_id)
+            job = bridge.store.get_job(job_id)
+
+        if job is None:
+            return _err("job disappeared during wait")
+        return _build_wait_result(job_id, job, timed_out, tail_lines)
 
     @mcp.tool()
     def acp_list_jobs() -> str:

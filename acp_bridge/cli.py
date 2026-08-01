@@ -76,7 +76,7 @@ def _build_tool_call(args: argparse.Namespace) -> tuple[str, dict] | None:
         "logs": ("acp_get_log", {"job_id": args.job_id, "lines": args.lines}),
         "wait": ("acp_wait", {
             "job_id": args.job_id,
-            "timeout": args.timeout,
+            "max_wait_seconds": args.timeout,
             "poll_interval": args.poll_interval,
             "tail_lines": args.tail_lines,
         }),
