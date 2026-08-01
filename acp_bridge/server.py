@@ -664,43 +664,54 @@ async def _create_inherited_worktree(bridge: Bridge, old_job_id: str, new_id: st
     return new_worktree
 
 
+def _is_old_enough(job: dict, older_than_seconds: float, now: datetime) -> bool:
+    """True if a terminated job finished at least older_than_seconds ago."""
+    if older_than_seconds <= 0:
+        return True
+    finished = job.get("finished_at")
+    if not finished:
+        return True
+    try:
+        age = (now - datetime.fromisoformat(finished)).total_seconds()
+    except ValueError:
+        return True
+    return age >= older_than_seconds
+
+
+def _remove_job_artifacts(job: dict) -> str | None:
+    """Remove a job's worktree and log file. Returns error string on failure."""
+    import shutil
+    wt_path = Path(job["worktree"])
+    if wt_path.exists():
+        try:
+            shutil.rmtree(wt_path, ignore_errors=False)
+        except OSError as exc:
+            return str(exc)
+    log_path = Path(job["log_file"])
+    if log_path.exists():
+        try:
+            log_path.unlink()
+        except OSError:
+            pass
+    return None
+
+
 def _cleanup_terminated_worktrees(bridge: Bridge, older_than_seconds: float = 0) -> dict:
     """Remove worktrees for jobs in terminal states. Returns summary dict."""
-    import shutil
-    jobs = bridge.store.list_jobs()
     removed, kept, errors = [], [], []
     now = datetime.now()
-    for j in jobs:
+    for j in bridge.store.list_jobs():
         if j["status"] not in _TERMINAL_STATES:
             kept.append(j["job_id"])
             continue
-        # Skip if not old enough (avoid nuking a worktree mid-result-read).
-        finished = j.get("finished_at")
-        if older_than_seconds > 0 and finished:
-            try:
-                age = (now - datetime.fromisoformat(finished)).total_seconds()
-                if age < older_than_seconds:
-                    kept.append(j["job_id"])
-                    continue
-            except ValueError:
-                pass
-        wt_path = Path(j["worktree"])
-        if wt_path.exists():
-            try:
-                shutil.rmtree(wt_path, ignore_errors=False)
-                removed.append(j["job_id"])
-            except OSError as exc:
-                errors.append({"job_id": j["job_id"], "error": str(exc)})
+        if not _is_old_enough(j, older_than_seconds, now):
+            kept.append(j["job_id"])
+            continue
+        err = _remove_job_artifacts(j)
+        if err:
+            errors.append({"job_id": j["job_id"], "error": err})
         else:
-            # Already gone — count as removed (idempotent).
             removed.append(j["job_id"])
-        # Also remove the log file.
-        log_path = Path(j["log_file"])
-        if log_path.exists():
-            try:
-                log_path.unlink()
-            except OSError:
-                pass
     return {"removed": removed, "kept_running": kept, "errors": errors}
 
 
