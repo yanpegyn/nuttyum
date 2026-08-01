@@ -137,6 +137,9 @@ def _agent_command(agent: str, task: str, job_id: str, worktree: Path) -> list[s
             "--workdir",
             str(worktree),
             "--auto-approve",
+            "--trust",
+            "--max-turns",
+            "5",
             "--output",
             "text",
         ]
