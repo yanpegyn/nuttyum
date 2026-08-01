@@ -155,6 +155,8 @@ uv run python -m unittest discover -s it -t . -v
 
 8 testes que sobem o bridge como subprocess em porta livre e validam end-to-end com Vibe e Codex reais:
 
+> **Última execução completa: 8/8 OK em ~176s** — commit `dfd59db`
+
 | Teste | O que valida |
 |-------|-------------|
 | `test_vibe_simple` | Delegação simples → arquivo criado → `acp_done` |
