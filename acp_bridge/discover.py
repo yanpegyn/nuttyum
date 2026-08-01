@@ -29,6 +29,10 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+# -- constants ----------------------------------------------------------------
+
+_DEFAULT_UNKNOWN = "DEFAULT/unknown"
+
 # -- data types ---------------------------------------------------------------
 
 
@@ -60,6 +64,74 @@ class AgentDiscovery:
 # -- per-agent discovery ------------------------------------------------------
 
 
+def _devin_env() -> dict[str, str]:
+    """Build environment for Devin subprocess calls, ensuring DEVIN_CONFIG_DIR is set."""
+    env = os.environ.copy()
+    appdata = os.environ.get("APPDATA")
+    if appdata and "DEVIN_CONFIG_DIR" not in env:
+        devin_config = os.path.join(appdata, "devin")
+        if os.path.isdir(devin_config):
+            env["DEVIN_CONFIG_DIR"] = devin_config
+    return env
+
+
+def _check_devin_auth(env: dict[str, str]) -> dict[str, str]:
+    """Run `devin auth status` and return extra fields (auth_status, account_tier)."""
+    extra: dict[str, str] = {}
+    try:
+        result = subprocess.run(
+            ["devin", "auth", "status"],
+            capture_output=True, text=True, timeout=15, env=env,
+        )
+        extra["auth_status"] = "logged_in" if result.returncode == 0 else "not_logged_in"
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                if "Tier:" in line:
+                    extra["account_tier"] = line.split(":", 1)[1].strip()
+                    break
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        extra["auth_status"] = "unknown"
+    return extra
+
+
+def _read_devin_default_model() -> str:
+    """Read default model from %APPDATA%/devin/config.json if present."""
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return ""
+    config_json = Path(appdata) / "devin" / "config.json"
+    if not config_json.exists():
+        return ""
+    try:
+        cfg = json.loads(config_json.read_text(encoding="utf-8"))
+        return cfg.get("agent", {}).get("model", "")
+    except (json.JSONDecodeError, OSError):
+        return ""
+
+
+def _list_devin_models(env: dict[str, str]) -> tuple[dict[str, ModelInfo], dict[str, str]]:
+    """Run `devin models list`. Returns (models, extra_fields)."""
+    try:
+        result = subprocess.run(
+            ["devin", "models", "list"],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+        if result.returncode == 0:
+            models = _parse_devin_models(result.stdout)
+            extra = {"models_count": str(len(models))} if models else {}
+            return models, extra
+        return {}, {
+            "models_error": result.stderr.strip()[:200],
+            "models_hint": (
+                "Devin CLI needs interactive context. Run: "
+                "uv run acp delegate devin 'Run devin models list and save to MODELS.txt', "
+                "then copy the output to agents.toml allowed_models."
+            ),
+        }
+    except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
+        return {}, {"models_error": str(exc)}
+
+
 def discover_devin() -> AgentDiscovery:
     """Discover Devin models via ``devin models list``.
 
@@ -73,71 +145,16 @@ def discover_devin() -> AgentDiscovery:
     if not d.available:
         return d
 
-    # Pass full environment so credentials are found.
-    env = os.environ.copy()
-    # Devin credentials are typically in %APPDATA%/devin/credentials.toml
-    appdata = os.environ.get("APPDATA")
-    if appdata and "DEVIN_CONFIG_DIR" not in env:
-        devin_config = os.path.join(appdata, "devin")
-        if os.path.isdir(devin_config):
-            env["DEVIN_CONFIG_DIR"] = devin_config
-
-    # Check auth first.
-    try:
-        result = subprocess.run(
-            ["devin", "auth", "status"],
-            capture_output=True, text=True, timeout=15, env=env,
-        )
-        d.extra["auth_status"] = "logged_in" if result.returncode == 0 else "not_logged_in"
-        if result.returncode == 0:
-            for line in result.stdout.splitlines():
-                if "Tier:" in line:
-                    d.extra["account_tier"] = line.split(":", 1)[1].strip()
-                    break
-    except (subprocess.TimeoutExpired, FileNotFoundError):
-        d.extra["auth_status"] = "unknown"
-
+    env = _devin_env()
+    d.extra.update(_check_devin_auth(env))
     if d.extra.get("auth_status") != "logged_in":
         return d
 
-    # Read default model from %APPDATA%/devin/config.json (if present).
-    # The key is nested at cfg["agent"]["model"].
-    if appdata:
-        config_json = Path(appdata) / "devin" / "config.json"
-        if config_json.exists():
-            try:
-                cfg = json.loads(config_json.read_text(encoding="utf-8"))
-                d.model_default = cfg.get("agent", {}).get("model", "")
-            except (json.JSONDecodeError, OSError):
-                pass
-
-    # List models — may fail in subprocess even if auth status succeeds.
-    # The Devin CLI requires interactive auth context that subprocess.run
-    # doesn't provide. If direct call fails, instruct the user to delegate
-    # via the bridge (acp_delegate devin "run devin models list > ...").
-    try:
-        result = subprocess.run(
-            ["devin", "models", "list"],
-            capture_output=True, text=True, timeout=30, env=env,
-        )
-        if result.returncode == 0:
-            d.models = _parse_devin_models(result.stdout)
-            if d.models:
-                d.extra["models_count"] = str(len(d.models))
-            return d
-        # Direct call failed — the Devin CLI needs interactive context.
-        # The user should delegate via: acp_delegate devin "run devin models list"
-        # or manually populate allowed_models in agents.toml.
-        d.extra["models_error"] = result.stderr.strip()[:200]
-        d.extra["models_hint"] = (
-            "Devin CLI needs interactive context. Run: "
-            "uv run acp delegate devin 'Run devin models list and save to MODELS.txt', "
-            "then copy the output to agents.toml allowed_models."
-        )
-        return d
-    except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
-        d.extra["models_error"] = str(exc)
-        return d
+    d.model_default = _read_devin_default_model()
+    models, extra = _list_devin_models(env)
+    d.models = models
+    d.extra.update(extra)
+    return d
 
 
 # Lines look like:
@@ -146,7 +163,7 @@ def discover_devin() -> AgentDiscovery:
 #   glm-5-2                 GLM-5.2 High  [200K context, Free]
 #   swe-1-7-lightning       SWE-1.7 Lightning  [202752 context, $2.5 / MTok In · $12.5 / MTok Out, beta]
 _DEVIN_MODEL_RE = re.compile(
-    r"^\s{2,}(\S+)\s+(.+?)\s+\[([^\]]+)\]"
+    r"^\s{2,}(\S+)\s+(\S[^\[]*?)\s+\[([^\]]+)\]"
 )
 
 
@@ -248,8 +265,8 @@ def discover_vibe(allowed_models: list[str] | None = None) -> AgentDiscovery:
             d.models[slug] = ModelInfo(slug=slug, source="vibe")
         d.model_default = allowed_models[0]
     else:
-        d.model_default = "DEFAULT/unknown"
-        d.models["DEFAULT/unknown"] = ModelInfo(slug="DEFAULT/unknown", source="vibe")
+        d.model_default = _DEFAULT_UNKNOWN
+        d.models[_DEFAULT_UNKNOWN] = ModelInfo(slug=_DEFAULT_UNKNOWN, source="vibe")
 
     return d
 
@@ -361,6 +378,50 @@ def _fmt_float(v) -> str:
     return f"{v}"
 
 
+def _fmt_model_toml(agent_name: str, slug: str, model: ModelInfo) -> list[str]:
+    """Serialize a single ModelInfo to TOML lines."""
+    # Quote the slug to preserve dots/slashes in TOML section names.
+    safe_slug = slug.replace('"', '\\"')
+    lines = [f'[agents.{agent_name}.models."{safe_slug}"]']
+    if model.context_window is not None:
+        lines.append(f"context_window = {model.context_window}")
+    if model.description:
+        lines.append(f'description = "{_toml_escape(model.description)}"')
+    lines.append(f'source = "{_toml_escape(model.source)}"')
+    if model.pricing:
+        lines.append(
+            f'pricing = {{ prompt_per_mt = {_fmt_float(model.pricing.get("prompt_per_mt"))}, '
+            f'completion_per_mt = {_fmt_float(model.pricing.get("completion_per_mt"))} }}'
+        )
+    if model.pricing_source:
+        lines.append(f'pricing_source = "{_toml_escape(model.pricing_source)}"')
+    if model.capabilities:
+        caps = ", ".join(
+            f'{k} = {_fmt_float(v)}' for k, v in model.capabilities.items() if v is not None
+        )
+        lines.append(f"capabilities = {{ {caps} }}")
+    if model.cost_benefit is not None:
+        lines.append(f"cost_benefit = {_fmt_float(model.cost_benefit)}")
+    if model.cached_at:
+        lines.append(f'cached_at = "{_toml_escape(model.cached_at)}"')
+    lines.append("")
+    return lines
+
+
+def _fmt_agent_toml(agent_name: str, d: AgentDiscovery) -> list[str]:
+    """Serialize a single AgentDiscovery to TOML lines (header + models)."""
+    lines = [f"[agents.{agent_name}]"]
+    lines.append(f"available = {'true' if d.available else 'false'}")
+    if d.model_default:
+        lines.append(f'model_default = "{_toml_escape(d.model_default)}"')
+    for k, v in d.extra.items():
+        lines.append(f'{k} = "{_toml_escape(v)}"')
+    lines.append("")
+    for slug, model in sorted(d.models.items()):
+        lines.extend(_fmt_model_toml(agent_name, slug, model))
+    return lines
+
+
 def write_discovered_toml(
     path: Path,
     agents_data: dict[str, AgentDiscovery],
@@ -372,47 +433,8 @@ def write_discovered_toml(
         f'discovered_at = "{datetime.now(timezone.utc).isoformat()}"',
         "",
     ]
-
     for agent_name, d in sorted(agents_data.items()):
-        lines.append(f"[agents.{agent_name}]")
-        lines.append(f"available = {'true' if d.available else 'false'}")
-        if d.model_default:
-            lines.append(f'model_default = "{_toml_escape(d.model_default)}"')
-        for k, v in d.extra.items():
-            lines.append(f'{k} = "{_toml_escape(v)}"')
-        lines.append("")
-
-        for slug, model in sorted(d.models.items()):
-            # Quote the slug to preserve dots/slashes in TOML section names.
-            # Without quotes, TOML treats dots as key separators, so
-            # [agents.codex.models.gpt-5.4] would create nested keys.
-            # Quoting: [agents.codex.models."gpt-5.4"] — tomllib reads it as "gpt-5.4".
-            safe_slug = slug.replace('"', '\\"')
-            lines.append(f'[agents.{agent_name}.models."{safe_slug}"]')
-            if model.context_window is not None:
-                lines.append(f"context_window = {model.context_window}")
-            if model.description:
-                lines.append(f'description = "{_toml_escape(model.description)}"')
-            lines.append(f'source = "{_toml_escape(model.source)}"')
-
-            if model.pricing:
-                lines.append(
-                    f'pricing = {{ prompt_per_mt = {_fmt_float(model.pricing.get("prompt_per_mt"))}, '
-                    f'completion_per_mt = {_fmt_float(model.pricing.get("completion_per_mt"))} }}'
-                )
-            if model.pricing_source:
-                lines.append(f'pricing_source = "{_toml_escape(model.pricing_source)}"')
-            if model.capabilities:
-                caps = ", ".join(
-                    f'{k} = {_fmt_float(v)}' for k, v in model.capabilities.items() if v is not None
-                )
-                lines.append(f"capabilities = {{ {caps} }}")
-            if model.cost_benefit is not None:
-                lines.append(f"cost_benefit = {_fmt_float(model.cost_benefit)}")
-            if model.cached_at:
-                lines.append(f'cached_at = "{_toml_escape(model.cached_at)}"')
-            lines.append("")
-
+        lines.extend(_fmt_agent_toml(agent_name, d))
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -547,6 +569,18 @@ def save_discovered(
 # -- main entry points --------------------------------------------------------
 
 
+def _compute_cost_benefit(coding: float | None, pricing: dict[str, float]) -> float | None:
+    """Compute cost/benefit from code_quality score and completion pricing."""
+    if not coding:
+        return None
+    comp_price = pricing.get("completion_per_mt", 0) if pricing else 0
+    if comp_price is None:
+        return None
+    if comp_price == 0:
+        return 999.0
+    return round(coding / comp_price, 3)
+
+
 def _apply_manual_benchmarks(
     agents_data: dict[str, AgentDiscovery],
     manual_benchmarks: dict,
@@ -565,17 +599,36 @@ def _apply_manual_benchmarks(
             bench = manual_benchmarks.get(slug)
             if not bench:
                 continue
-            caps = bench.get("capabilities", {})
-            caps = {k: v for k, v in caps.items() if v is not None}
-            if caps:
-                model.capabilities = caps
-                # Recompute cost_benefit if we now have code_quality + pricing
-                coding = caps.get("code_quality")
-                comp_price = model.pricing.get("completion_per_mt", 0) if model.pricing else 0
-                if coding and comp_price is not None:
-                    model.cost_benefit = 999.0 if comp_price == 0 else round(coding / comp_price, 3)
-                applied += 1
+            caps = {k: v for k, v in bench.get("capabilities", {}).items() if v is not None}
+            if not caps:
+                continue
+            model.capabilities = caps
+            model.cost_benefit = _compute_cost_benefit(caps.get("code_quality"), model.pricing)
+            applied += 1
     return applied
+
+
+_AGENT_DISCOVERERS = {
+    "devin": lambda cfg: discover_devin(),
+    "codex": lambda cfg: discover_codex(),
+    "vibe": lambda cfg: discover_vibe(cfg.get("allowed_models") or None),
+}
+
+
+def _detect_single_agent(name: str, cfg: dict) -> AgentDiscovery:
+    """Detect a single agent by dispatching to the right discoverer."""
+    exec_name = cfg.get("exec", name)
+    discoverer = _AGENT_DISCOVERERS.get(exec_name)
+    if discoverer is not None:
+        return discoverer(cfg)
+    # Unknown agent type — generic detection.
+    allowed = cfg.get("allowed_models", [])
+    d = AgentDiscovery(available=shutil.which(exec_name) is not None)
+    if allowed:
+        for slug in allowed:
+            d.models[slug] = ModelInfo(slug=slug, source=name)
+        d.model_default = allowed[0]
+    return d
 
 
 def _detect_agents(agents_cfg: dict) -> dict[str, AgentDiscovery]:
@@ -583,27 +636,11 @@ def _detect_agents(agents_cfg: dict) -> dict[str, AgentDiscovery]:
     agents_data: dict[str, AgentDiscovery] = {}
     for name, cfg in agents_cfg.items():
         exec_name = cfg.get("exec", name)
-        allowed = cfg.get("allowed_models", [])
         print(f"  {name}: exec={exec_name}", file=sys.stderr)
-
-        if exec_name == "devin":
-            agents_data[name] = discover_devin()
-        elif exec_name == "codex":
-            agents_data[name] = discover_codex()
-        elif exec_name == "vibe":
-            agents_data[name] = discover_vibe(allowed if allowed else None)
-        else:
-            d = AgentDiscovery(available=shutil.which(exec_name) is not None)
-            if allowed:
-                for slug in allowed:
-                    d.models[slug] = ModelInfo(slug=slug, source=name)
-                d.model_default = allowed[0]
-            agents_data[name] = d
-
-        d = agents_data[name]
-        model_count = len(d.models)
+        d = _detect_single_agent(name, cfg)
+        agents_data[name] = d
         status = "available" if d.available else "not found"
-        print(f"    → {status}, {model_count} models", file=sys.stderr)
+        print(f"    -> {status}, {len(d.models)} models", file=sys.stderr)
     return agents_data
 
 
@@ -659,6 +696,44 @@ def run_discover(
     return agents_data
 
 
+def _sync_agent_cache(
+    name: str, fresh_d: AgentDiscovery, cached_d: AgentDiscovery, now: str
+) -> None:
+    """Sync a single agent's cached discovery with fresh detection (in-place)."""
+    # Update availability and default
+    cached_d.available = fresh_d.available
+    if fresh_d.model_default:
+        cached_d.model_default = fresh_d.model_default
+    # Preserve cached extra fields that fresh detection may not have
+    for k, v in fresh_d.extra.items():
+        cached_d.extra[k] = v
+
+    # If detection returned 0 models but the agent is available and we
+    # have cached models, the CLI listing likely failed. Preserve cached.
+    if not fresh_d.models and cached_d.models and fresh_d.available:
+        print(f"    {name}: detection returned 0 models, "
+              f"preserving {len(cached_d.models)} cached models",
+              file=sys.stderr)
+        return
+
+    # Remove models that no longer exist
+    removed = [slug for slug in cached_d.models if slug not in fresh_d.models]
+    for slug in removed:
+        del cached_d.models[slug]
+    if removed:
+        print(f"    {name}: removed {len(removed)} stale models", file=sys.stderr)
+
+    # Add new models that appeared (without pricing/benchmarks)
+    added = [slug for slug in fresh_d.models if slug not in cached_d.models]
+    for slug in added:
+        m = fresh_d.models[slug]
+        m.cached_at = now
+        cached_d.models[slug] = m
+    if added:
+        print(f"    {name}: added {len(added)} new models (no pricing yet)",
+              file=sys.stderr)
+
+
 def run_verify(
     agents_toml_path: Path,
     output_path: Path,
@@ -674,7 +749,6 @@ def run_verify(
         base_toml = tomllib.load(f)
     agents_cfg = base_toml.get("agents", {})
 
-    # Load existing cache
     cached = load_discovered(output_path)
     if not cached:
         print("No cache found. Run `acp discover --force` first.", file=sys.stderr)
@@ -682,56 +756,18 @@ def run_verify(
 
     print("Verify: checking model lists (no pricing/benchmark refresh)...",
           file=sys.stderr)
-
-    # Detect current model lists
     fresh = _detect_agents(agents_cfg)
 
     now = datetime.now(timezone.utc).isoformat()
     for name, fresh_d in fresh.items():
         cached_d = cached.get(name)
         if cached_d is None:
-            # New agent not in cache — add it
             for m in fresh_d.models.values():
                 m.cached_at = now
             cached[name] = fresh_d
             print(f"    {name}: new agent, {len(fresh_d.models)} models", file=sys.stderr)
             continue
-
-        # Update availability and default
-        cached_d.available = fresh_d.available
-        if fresh_d.model_default:
-            cached_d.model_default = fresh_d.model_default
-        # Preserve cached extra fields that fresh detection may not have
-        # (e.g. models_count from a successful devin models list).
-        for k, v in fresh_d.extra.items():
-            cached_d.extra[k] = v
-
-        # If detection returned 0 models but the agent is available and we
-        # have cached models, the CLI listing likely failed (e.g. devin
-        # models list in a subprocess). Preserve cached models rather than
-        # wiping them — only --force should do a full refresh.
-        if not fresh_d.models and cached_d.models and fresh_d.available:
-            print(f"    {name}: detection returned 0 models, "
-                  f"preserving {len(cached_d.models)} cached models",
-                  file=sys.stderr)
-            continue
-
-        # Remove models that no longer exist
-        removed = [slug for slug in cached_d.models if slug not in fresh_d.models]
-        for slug in removed:
-            del cached_d.models[slug]
-        if removed:
-            print(f"    {name}: removed {len(removed)} stale models", file=sys.stderr)
-
-        # Add new models that appeared (without pricing/benchmarks)
-        added = [slug for slug in fresh_d.models if slug not in cached_d.models]
-        for slug in added:
-            m = fresh_d.models[slug]
-            m.cached_at = now
-            cached_d.models[slug] = m
-        if added:
-            print(f"    {name}: added {len(added)} new models (no pricing yet)",
-                  file=sys.stderr)
+        _sync_agent_cache(name, fresh_d, cached_d, now)
 
     _validate_allowed_models(agents_cfg, cached)
     write_discovered_toml(output_path, cached)
