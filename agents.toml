@@ -21,3 +21,17 @@ exec = "codex"
 args = ["exec", "-C", "{worktree}", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"]
 use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil"]
 limits = "use com moderacao por custo"
+
+[agents.devin]
+role = "specialist_deep"
+cost = "expensive"
+exec = "devin"
+# -p: non-interactive mode (print response and exit)
+# --permission-mode bypass: auto-approve all tool calls (no one to prompt)
+# --respect-workspace-trust false: skip trust prompt in scripts/CI
+# No --max-turns flag exists; turn budget goes in the prompt only.
+# MCP config is in .devin/mcp_config.json (committed, present in worktrees).
+# The bridge sets cwd=worktree, so Devin uses the worktree as its workspace.
+args = ["-p", "{prompt}", "--permission-mode", "bypass", "--respect-workspace-trust", "false"]
+use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil", "arquitetura"]
+limits = "use com moderacao por custo"

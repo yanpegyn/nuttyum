@@ -133,6 +133,62 @@ acp_bridge:acp_status(job_id)        # ver pending_question
 acp_bridge:acp_answer(job_id, "resposta")
 ```
 
+## Iniciar tudo com um clique (atalho na Área de Trabalho)
+
+### Por que o bridge precisa rodar fora das IDEs
+
+O `acp_bridge` MCP Server precisa ser executado **por fora das IDEs** (Devin Desktop, VS Code, etc.). Quando o bridge é spawnado como subprocesso de uma IDE, ele herda o ambiente restrito dela — o que quebra permissões que os agentes delegados (Vibe, Codex, Devin CLI) precisam para:
+
+- ler as credenciais do `devin` CLI (`devin auth status` retorna `Not logged in.` dentro da IDE, mas `Logged in` quando o bridge roda standalone);
+- executar `git worktree` e subprocessos sem bloqueio de sandbox;
+- acessar o PATH completo do usuário.
+
+Por isso existe o script `.devin/start-acp-bridge.ps1`: ele sobe o bridge como processo independente (janela hidden), aguarda o endpoint `http://127.0.0.1:8000/mcp` responder e só então devolve o controle.
+
+### O atalho `DevinORK.lnk`
+
+Foi criado um atalho em `C:\Users\pegyn\Desktop\DevinORK.lnk` que automatiza o fluxo completo:
+
+1. executa `.devin/start-acp-bridge.ps1` (sobe o bridge fora da IDE);
+2. em seguida abre o Devin Desktop.
+
+Configuração do atalho:
+
+| Campo | Valor |
+|-------|-------|
+| Target | `C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe` |
+| Arguments | `-WindowStyle Hidden -ExecutionPolicy Bypass -Command "& { . '<REPO>\.devin\start-acp-bridge.ps1'; Start-Process '<DEVIN_EXE>' }"` |
+| WorkingDirectory | `<REPO>` (raiz do projeto) |
+| IconLocation | `<DEVIN_EXE>,0` |
+
+Com `<REPO> = C:\Users\pegyn\Projetos\ValidandoACPs` e `<DEVIN_EXE> = C:\Users\pegyn\AppData\Local\Programs\Devin\Devin.exe`.
+
+### Como (re)criar o atalho
+
+**Opção A — PowerShell (recomendado):**
+
+```powershell
+$repo = "C:\Users\pegyn\Projetos\ValidandoACPs"
+$devinExe = "C:\Users\pegyn\AppData\Local\Programs\Devin\Devin.exe"
+$ws = New-Object -ComObject WScript.Shell
+$lnk = $ws.CreateShortcut("$env:USERPROFILE\Desktop\DevinORK.lnk")
+$lnk.TargetPath = "C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe"
+$lnk.Arguments = "-WindowStyle Hidden -ExecutionPolicy Bypass -Command ""& { . '$repo\.devin\start-acp-bridge.ps1'; Start-Process '$devinExe' }"""
+$lnk.WorkingDirectory = $repo
+$lnk.IconLocation = "$devinExe,0"
+$lnk.Save()
+```
+
+**Opção B — manual:**
+
+1. Botão direito na Área de Trabalho → Novo → Atalho.
+2. Local: `powershell.exe`.
+3. Nome: `DevinORK`.
+4. Botão direito no atalho → Propriedades:
+   - **Destino:** adicione os argumentos acima após `powershell.exe`.
+   - **Iniciar em:** a raiz do projeto.
+   - **Alterar ícone…:** aponte para `Devin.exe`.
+
 ## Por que Streamable HTTP, e não stdio
 
 O bridge é um **coordenador multiagente compartilhado**: Devin/Core, Vibe e Codex são clientes independentes que precisam acessar a mesma sessão, o mesmo `job_id`, as mesmas perguntas e respostas. Um servidor stdio seria iniciado separadamente por cada cliente, criando instâncias isoladas do `SessionStore` e quebrando o fluxo `acp_raise_hand` → `acp_answer` → `acp_get_answer`. HTTP local em `127.0.0.1` mantém um único estado compartilhado.
