@@ -13,6 +13,12 @@ Projecto experimental para delegar tarefas da IA Core (Devin) para outros agente
 
 ## Start the bridge
 
+> **Importante para o Core (Devin):** nunca tente reiniciar o bridge por conta
+> própria. Se o bridge cair ou precisar ser reiniciado (ex.: após mudanças no
+> código), **peça ao usuário para reiniciá-lo** com `uv run acp serve`. O
+> subprocesso do bridge herda o contexto do terminal do usuário; tentar subi-lo
+> a partir do Core não funciona de forma confiável.
+
 Via CLI (recomendado):
 
 ```powershell
@@ -79,6 +85,7 @@ codex mcp add acp_bridge --url http://127.0.0.1:8000/mcp
 
 ```powershell
 uv run acp serve                          # sobe o servidor MCP
+uv run acp discover [--force]             # descobre agentes, modelos, pricing e benchmarks
 uv run acp delegate <agent> <task>        # delega uma tarefa
 uv run acp status <job_id>                # status de um job
 uv run acp wait <job_id> [--timeout 120]  # bloqueia até terminar/raise_hand/timeout
@@ -86,12 +93,74 @@ uv run acp jobs                           # lista todos os jobs
 uv run acp logs <job_id> [--lines N]      # últimas linhas do log
 ```
 
+## Importante: interagindo com o Devin CLI
+
+**Sempre que precisar interagir com o Devin CLI (rodar comandos, checar auth,
+listar modelos, etc.), use `acp_delegate` com o agente `devin`.** O Core
+(Devin) não tem acesso direto às credenciais do Devin CLI no subprocesso — o
+`devin auth status` funciona mas `devin models list` falha com "Not logged in"
+quando chamado via `subprocess.run` a partir do bridge. Delegar para o agente
+`devin` via `acp_delegate("devin", "...")` funciona porque o subprocesso do
+agente herda o contexto interativo correto.
+
+## Discovery de agentes (`acp discover`)
+
+O comando `acp discover` gera `.worktrees/agents.discovered.toml` (cache
+incremental, gitignored) com:
+
+- **Agentes instalados** (detectados via `shutil.which`)
+- **Modelos disponíveis** por agente:
+  - devin: `devin models list` (via `acp_delegate` — ver nota acima)
+  - codex: `~/.codex/models_cache.json` + `~/.codex/config.toml` (default)
+  - vibe: só o que o usuário definir em `allowed_models` no `agents.toml`
+- **Pricing**: do Devin (autoritativo) ou do OpenRouter (estimativa, marcada
+  com `pricing_source = "openrouter_estimate"`)
+- **Benchmarks** do OpenRouter (`GET /api/v1/models`, público):
+  - `coding_index` → capability `code_quality` (1-5)
+  - `agentic_index` → capability `tool_use` (1-5)
+  - `intelligence_index` → capability `reasoning` (1-5)
+  - `cost_benefit` = `coding_index / completion_per_mt`
+
+### Cache incremental (não descarta por dia)
+
+O cache **persiste indefinidamente** e é atualizado de três formas:
+
+1. **`acp discover --force`**: refresh completo. Re-busca tudo (CLIs +
+   OpenRouter). Use quando quiser re-sincronizar pricing/benchmarks.
+2. **`acp discover --verify`**: checa só quais modelos ainda existem em cada
+   CLI, remove os que saíram do catálogo, adiciona novos (sem pricing).
+   Não faz chamadas ao OpenRouter. Rápido. **Roda automaticamente no startup
+   do bridge (`acp serve`)** se o cache já existe.
+3. **Lazy refresh (automático)**: quando `acp_delegate(model=X)` é chamado e
+   o cache daquele modelo tem mais de 1 dia, o bridge faz **uma** chamada ao
+   OpenRouter (que retorna todos os modelos de uma vez) e atualiza **todos**
+   os modelos stale do cache, não só o pedido. Evita fetches repetidos quando
+   múltiplos modelos são usados em sequência.
+
+Cada modelo no cache tem `cached_at` (timestamp do último refresh individual).
+
+### `allowed_models` no `agents.toml`
+
+O usuário pode restringir quais modelos um agente pode usar:
+
+```toml
+[agents.devin]
+allowed_models = ["claude-opus-5", "gpt-5.6-luna", "glm-5.2"]
+
+[agents.codex]
+allowed_models = ["gpt-5.6-luna", "gpt-5.6-terra"]
+```
+
+Se `allowed_models` está vazio ou ausente, todos os modelos descobertos são
+permitidos. O `acp_delegate(agent, task, model=...)` valida o modelo contra
+`allowed_models` e os modelos descobertos antes de criar o job.
+
 ## Bridge tools
 
-- `acp_list_agents` — profiles (Core, Vibe, Codex) com `available` flag
+- `acp_list_agents` — profiles (Core, Vibe, Codex) com `available` flag, `model_default`, `models_supported`, `model_details` (pricing, capabilities, cost_benefit)
 - `acp_suggest_delegation(task)` — proposes a plan
 - `acp_estimate_turns(task)` — estima orçamento de turnos
-- `acp_delegate(agent, task)` — creates a git worktree and spawns the agent
+- `acp_delegate(agent, task, model=None)` — creates a git worktree and spawns the agent; `model` opcional valida contra `allowed_models` e discovered
 - `acp_status(job_id)` — job status, pending questions, PID, worktree, timestamps
 - `acp_wait(job_id, timeout=120, poll_interval=0.5, tail_lines=50)` — bloqueia até o job terminar, levantar a mão, ou timeout; retorna status + result + log tail (elimina sleep-polling)
 - `acp_list_jobs` — all jobs com `max_turns`, `duration_seconds`, `cost_tier`
@@ -148,3 +217,4 @@ agente necessário não está no PATH.
 - O sandbox do Codex no Windows (`-s workspace-write`) está quebrado no codex-cli 0.145 (`codex-windows-sandbox-setup.exe` não encontrado). O bridge usa `--dangerously-bypass-approvals-and-sandbox` como workaround; o worktree já isola o filesystem.
 - A flag `--no-alt-screen` foi removida no codex-cli 0.145 e não deve ser usada.
 - O subprocesso do agente é iniciado com `stdin=DEVNULL` para evitar que o `codex exec` tente ler input adicional do stdin.
+- `devin models list` falha com "Not logged in" quando chamado via `subprocess.run` a partir do bridge, mesmo com `devin auth status` funcionando. Workaround: delegar a listagem de modelos para o agente `devin` via `acp_delegate` (ver nota acima). O `acp discover` reporta o agente como `available` com `auth_status = "logged_in"` mas `models_error` se a listagem falhar.

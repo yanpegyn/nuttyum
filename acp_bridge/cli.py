@@ -57,11 +57,29 @@ def main(argv: list[str] | None = None) -> int:
     p_wait.add_argument("--host", default="127.0.0.1")
     p_wait.add_argument("--port", type=int, default=8000)
 
+    p_discover = sub.add_parser(
+        "discover",
+        help="Discover installed agents, their models, pricing and benchmarks. "
+        "Writes agents.discovered.toml (incremental cache).",
+    )
+    p_discover.add_argument(
+        "--force", action="store_true",
+        help="Full refresh: re-fetch all pricing and benchmarks from OpenRouter.",
+    )
+    p_discover.add_argument(
+        "--verify", action="store_true",
+        help="Verify mode: check which models still exist, remove stale ones. "
+        "Does NOT re-fetch pricing/benchmarks. New models are added without pricing.",
+    )
+
     args = parser.parse_args(argv)
 
     if args.command == "serve":
         server_mod.run(host=args.host, port=args.port)
         return 0
+
+    if args.command == "discover":
+        return _run_discover(args)
 
     # Remote commands talk to a running bridge over HTTP via FastMCP client.
     return _remote_command(args)
@@ -92,6 +110,33 @@ def _print_result(result) -> None:
             print(item)
     if result.data and not result.content:
         _print_json(result.data)
+
+
+def _run_discover(args: argparse.Namespace) -> int:
+    """Run ``acp discover`` — local, no server needed."""
+    from pathlib import Path
+
+    from .discover import is_cache_valid, run_discover, run_verify
+
+    root = Path(__file__).resolve().parent.parent
+    agents_toml = root / "agents.toml"
+    worktrees_dir = root / ".worktrees"
+    worktrees_dir.mkdir(exist_ok=True)
+    output = worktrees_dir / "agents.discovered.toml"
+
+    if args.verify:
+        print("Verifying model lists...", file=sys.stderr)
+        run_verify(agents_toml, output)
+        return 0
+
+    if not args.force and is_cache_valid(output):
+        print(f"Cache exists: {output}")
+        print("Use --force for full refresh, or --verify to check model lists only.")
+        return 0
+
+    print("Discovering agents...", file=sys.stderr)
+    run_discover(agents_toml, output, force=args.force)
+    return 0
 
 
 def _remote_command(args: argparse.Namespace) -> int:

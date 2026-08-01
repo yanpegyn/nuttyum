@@ -19,7 +19,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from . import worktree as wt
-from .agents import AgentDef, default_agents_path, load_agents
+from .agents import AgentDef, default_agents_path, default_discovered_path, load_agents
 from .prompts import build_prompt
 from .sessions import SessionStore
 
@@ -55,7 +55,8 @@ class Bridge:
         self.worktrees_dir = worktrees_dir
         self.store = SessionStore(db_path)
         self.agents_path = agents_path
-        self.agents: dict[str, AgentDef] = load_agents(agents_path)
+        discovered_path = default_discovered_path(worktrees_dir)
+        self.agents: dict[str, AgentDef] = load_agents(agents_path, discovered_path)
         self.processes: dict[str, subprocess.Popen] = {}
 
     def reconcile(self) -> None:
@@ -80,11 +81,28 @@ class Bridge:
                 "use_for": ", ".join(a.use_for),
                 "limits": a.limits,
                 "available": a.is_available(),
+                "model_default": a.model_default or None,
+                "models_supported": a.models_supported(),
+                "allowed_models": a.allowed_models or None,
             }
+            # Include model details (pricing, capabilities) if discovered
+            if a.models:
+                profiles[name]["model_details"] = {
+                    slug: {
+                        "context_window": m.context_window,
+                        "pricing": m.pricing or None,
+                        "pricing_source": m.pricing_source or None,
+                        "capabilities": m.capabilities or None,
+                        "cost_benefit": m.cost_benefit,
+                        "description": m.description or None,
+                    }
+                    for slug, m in a.models.items()
+                }
         return profiles
 
     def _start_process(
-        self, agent: str, task: str, job_id: str, worktree: Path, max_turns: int
+        self, agent: str, task: str, job_id: str, worktree: Path, max_turns: int,
+        model: str | None = None,
     ) -> dict[str, Any]:
         a = self.agents.get(agent)
         if a is None:
@@ -94,9 +112,24 @@ class Bridge:
                 f"Agent executable '{a.exec}' not found on PATH. "
                 f"Install {agent} or fix agents.toml."
             )
+        # Validate model if specified
+        target_model = model or a.model_default
+        if target_model and target_model != "DEFAULT/unknown":
+            a.validate_model(target_model)
+            # Lazy refresh: if this model's cache is stale (>1 day), refresh
+            # just its pricing/benchmarks from OpenRouter before running.
+            try:
+                from .discover import lazy_refresh_model, default_discovered_path
+                lazy_refresh_model(
+                    default_discovered_path(self.worktrees_dir),
+                    agent, target_model,
+                )
+            except Exception:
+                pass  # non-fatal: cache refresh is best-effort
         prompt = build_prompt(agent, task, job_id, worktree, max_turns)
         cmd = a.build_command(
-            prompt=prompt, worktree=str(worktree), max_turns=max_turns, job_id=job_id
+            prompt=prompt, worktree=str(worktree), max_turns=max_turns, job_id=job_id,
+            model=target_model,
         )
         log_file = self.worktrees_dir / f"{job_id}.log"
         log_file.write_text(
@@ -104,6 +137,7 @@ class Bridge:
             f"# Command: {' '.join(cmd)}\n"
             f"# Worktree: {worktree}\n"
             f"# Max turns: {max_turns}\n"
+            f"# Model: {target_model or 'default'}\n"
             + ("=" * 60) + "\n",
             encoding="utf-8",
         )
@@ -112,6 +146,8 @@ class Bridge:
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUTF8"] = "1"
         env["NO_COLOR"] = "1"
+        # Inject model via env var if the agent needs it (e.g. VIBE_ACTIVE_MODEL)
+        env.update(a.get_model_env(target_model))
         process = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -145,13 +181,14 @@ class Bridge:
             "log_file": str(log_file),
             "max_turns": max_turns,
             "cost_tier": a.cost,
+            "model": target_model or "default",
         }
 
-    async def delegate(self, agent: str, task: str) -> dict[str, Any]:
+    async def delegate(self, agent: str, task: str, model: str | None = None) -> dict[str, Any]:
         job_id = f"acp-{uuid.uuid4().hex[:8]}"
         max_turns = _estimate_max_turns(task)
         worktree = await asyncio.to_thread(wt.create_worktree, self.root, self.worktrees_dir, job_id)
-        return self._start_process(agent, task, job_id, worktree, max_turns)
+        return self._start_process(agent, task, job_id, worktree, max_turns, model=model)
 
     def _refresh_process_status(self, job_id: str) -> None:
         p = self.processes.get(job_id)
@@ -181,6 +218,20 @@ def create_bridge(
     worktrees_dir.mkdir(exist_ok=True)
     db_path = db_path or (worktrees_dir / "acp_bridge.sqlite3")
     agents_path = agents_path or default_agents_path(root)
+
+    # Auto-verify: check which models still exist in each CLI before loading.
+    # This removes stale models from the cache and adds new ones, without
+    # re-fetching pricing/benchmarks from OpenRouter.
+    discovered_path = default_discovered_path(worktrees_dir)
+    if discovered_path.exists():
+        try:
+            from .discover import run_verify
+            import sys
+            print("[acp] Verifying model cache...", file=sys.stderr)
+            run_verify(agents_path, discovered_path)
+        except Exception as exc:
+            print(f"[acp] Verify skipped: {exc}", file=sys.stderr)
+
     bridge = Bridge(root, worktrees_dir, db_path, agents_path)
     wt.ensure_initial_commit(root)
     bridge.reconcile()
@@ -344,10 +395,15 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         )
 
     @mcp.tool()
-    async def acp_delegate(agent: str, task: str) -> str:
-        """Delegate a task to an ACP agent. Returns job_id immediately."""
+    async def acp_delegate(agent: str, task: str, model: str | None = None) -> str:
+        """Delegate a task to an ACP agent. Returns job_id immediately.
+
+        Optionally specify a model (LLM) to use for this job. Must be in the
+        agent's allowed_models (if defined) and discovered (run `acp discover`).
+        If omitted, uses the agent's default model.
+        """
         try:
-            return _ok(await bridge.delegate(agent, task))
+            return _ok(await bridge.delegate(agent, task, model=model))
         except (ValueError, RuntimeError) as exc:
             return _err(str(exc))
 

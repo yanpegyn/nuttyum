@@ -35,3 +35,24 @@ exec = "devin"
 args = ["-p", "{prompt}", "--permission-mode", "bypass", "--respect-workspace-trust", "false"]
 use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil", "arquitetura"]
 limits = "use com moderacao por custo"
+
+# -- Manual benchmarks ---------------------------------------------------------
+# Capabilities for models without OpenRouter matches (e.g. Cognition proprietary).
+# Scale: 1-5 (same as OpenRouter). Source: Cognition coding benchmark results.
+# FrontierCode → code_quality, Terminal-Bench → tool_use, SWE-Bench → reasoning.
+# Used as fallback by `acp discover` when OpenRouter has no match.
+
+[benchmarks.swe-1-7]
+capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }
+
+[benchmarks.swe-1-7-medium]
+capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }
+
+[benchmarks.swe-1-7-lightning]
+capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }
+
+[benchmarks.swe-1-6]
+capabilities = { reasoning = 3.3, code_quality = 1.4, tool_use = 2.6 }
+
+[benchmarks.swe-1-6-fast]
+capabilities = { reasoning = 3.3, code_quality = 1.4, tool_use = 2.6 }
