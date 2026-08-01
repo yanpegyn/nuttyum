@@ -463,7 +463,11 @@ def _list_all_jobs(bridge: Bridge) -> str:
 def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_list_agents() -> str:
-        """List available ACP agents and their recommended roles."""
+        """List available ACP agents and their profiles.
+
+        Returns role, cost, availability, supported models, model details
+        (pricing, capabilities, cost_benefit), and limits for each agent.
+        """
         return _ok(bridge.agent_profiles())
 
     @mcp.tool()
@@ -511,7 +515,11 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_status(job_id: str) -> str:
-        """Check the status of an ACP job."""
+        """Check the status of an ACP job.
+
+        Returns: status, pending_question, answer_ready, worktree, pid,
+        log_file, max_turns, cost_tier, timestamps, and result (if finished).
+        """
         bridge._refresh_process_status(job_id)
         job, err = _job_or_err(bridge, job_id)
         if err:
@@ -568,7 +576,11 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_list_jobs() -> str:
-        """List all ACP jobs and their status."""
+        """List all ACP jobs and their status.
+
+        Includes status, agent, max_turns, duration, cost_tier, and
+        pending_question for each job.
+        """
         return _list_all_jobs(bridge)
 
 
@@ -587,7 +599,11 @@ def _compute_duration(created: str | None, finished: str | None) -> float | None
 def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
     def acp_raise_hand(job_id: str, question: str) -> str:
-        """Called by an ACP agent to ask the Core for help."""
+        """Called by an ACP agent to ask the Core for help.
+
+        ``question`` should be specific: describe what was tried, what failed,
+        and what decision or information is needed from the Core.
+        """
         if bridge.store.get_job(job_id) is None:
             return _err(_JOB_NOT_FOUND)
         bridge.store.raise_hand(job_id, question)
@@ -595,7 +611,11 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_answer(job_id: str, answer: str) -> str:
-        """Called by the Core to answer a raised hand."""
+        """Called by the Core to answer a raised hand.
+
+        After answering, the Core should call ``acp_wait`` again so the
+        subagent can continue working.
+        """
         if bridge.store.get_job(job_id) is None:
             return _err(_JOB_NOT_FOUND)
         bridge.store.answer(job_id, answer)
@@ -603,12 +623,20 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_get_answer(job_id: str) -> str:
-        """Called by an ACP agent to read the Core's answer (one-shot)."""
+        """Called by an ACP agent to read the Core's answer (one-shot).
+
+        Returns an empty string if the Core has not answered yet. In that case,
+        the agent should wait a few seconds and call again.
+        """
         return _ok(bridge.store.get_answer(job_id))
 
     @mcp.tool()
     def acp_done(job_id: str, result: str) -> str:
-        """Called by an ACP agent to finish a task."""
+        """Called by an ACP agent to finish a task.
+
+        ``result`` should be a structured summary: what was done, which files
+        were changed, any tests that were run, and the final state.
+        """
         if bridge.store.get_job(job_id) is None:
             return _err(_JOB_NOT_FOUND)
         bridge.store.set_result(job_id, result, status="completed")
@@ -616,7 +644,11 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_get_log(job_id: str, lines: int = 50) -> str:
-        """Return the last N lines of an agent's output log."""
+        """Return the last N lines of an agent's stdout/stderr log.
+
+        Useful for diagnosing failures or inspecting progress. The log includes
+        the command header and the agent's output.
+        """
         job, err = _job_or_err(bridge, job_id)
         if err:
             return err
@@ -624,7 +656,11 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_terminal_command(job_id: str) -> str:
-        """Return a command to tail the agent's log in a local terminal."""
+        """Return a command to tail the agent's log in a local terminal.
+
+        Provides both PowerShell and bash equivalents, plus the worktree path,
+        process PID, and exact command used to start the agent.
+        """
         job, err = _job_or_err(bridge, job_id)
         if err:
             return err
@@ -692,7 +728,11 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     async def acp_redelegate(job_id: str, new_task: str) -> str:
-        """Create a new job that continues from the previous job's branch."""
+        """Create a new job that continues from the previous job's branch.
+
+        The new worktree is based on the old job's branch, so the new agent
+        starts with the previous work already in place.
+        """
         old, err = _job_or_err(bridge, job_id)
         if err:
             return err
@@ -712,7 +752,11 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
     @mcp.tool()
     def acp_merge(job_id: str, target_branch: str = "main") -> str:
-        """Merge the job's branch into target_branch (default main)."""
+        """Merge the job's branch into target_branch (default main).
+
+        The worktree is snapshotted (committed) before the merge. Use this
+        only when the user has approved integrating the result.
+        """
         job, err = _job_or_err(bridge, job_id)
         if err:
             return err

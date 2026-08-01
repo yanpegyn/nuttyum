@@ -2,6 +2,30 @@
 
 Projecto experimental para delegar tarefas da IA Core (Devin) para outros agentes (Vibe, Codex) via um bridge MCP escrito com FastMCP.
 
+## Guia rápido para o Core (Devin)
+
+Se estás a ler este ficheiro como agente Core, segue estas regras:
+
+1. **Não inicies o bridge sozinho.** O bridge é iniciado pelo utilizador com `uv run acp serve` (ou via `.devin/start-acp-bridge.ps1`). Se não estiver a correr, pede ao utilizador.
+2. **Delega trabalho isolável.** Não executes pessoalmente tarefas que um ACP pode fazer (criar ficheiros, refactor, testes, pesquisa, etc.). Delega para `vibe` (rápido/cheap) ou `codex`/`devin` (complexo/expensive).
+3. **Sempre que precisares do Devin CLI** (`devin auth status`, `devin models list`, etc.), usa `acp_delegate("devin", ...)`. O Core não acede às credenciais do Devin CLI.
+4. **Usa `acp_wait` em vez de polling manual.** Chama `acp_wait(job_id)` logo após `acp_delegate`. Se o estado for `waiting_for_answer`, responde com `acp_answer` e volta a fazer `acp_wait`.
+5. **Só fazes merge quando aprovado.** Só chama `acp_merge` se o utilizador pedir ou se a tarefa for trivial e segura.
+6. **Limpa depois de ti.** Usa `acp_cleanup` para remover worktrees/logs antigos quando terminares um lote de tarefas.
+
+## Quando delegar
+
+| Tipo de tarefa | Agente | Modelo / complexidade | Notas |
+|---|---|---|---|
+| Criar/editar ficheiros simples, scaffolding, refactor pequeno, explorar | `vibe` | `task_type="simple"`, `complexity="low"` | Rápido, pode errar, pede-se orientação |
+| Feature grande, debug difícil, raciocínio complexo, arquitetura | `codex` | `task_type="coding"`, `complexity="high"` | Profundo, usa bastante contexto |
+| Precisas de correr `devin` CLI / models list | `devin` | default | Único com contexto de auth correcto |
+| Várias tarefas independentes | `acp_delegate_parallel` | — | Correm em paralelo |
+| Continuação de um job anterior | `acp_redelegate` | — | Herda o branch/worktree |
+| Pesquisa e sumarização | `vibe` ou `codex` | `task_type="research"` | O selector escolhe |
+
+Regra geral: se a tarefa envolver mudanças no repo e não precisar de explicações longas ao utilizador, delega.
+
 ## Stack
 
 - Python 3.14 + `uv`
@@ -14,10 +38,10 @@ Projecto experimental para delegar tarefas da IA Core (Devin) para outros agente
 ## Start the bridge
 
 > **Importante para o Core (Devin):** nunca tente reiniciar o bridge por conta
-> própria. Se o bridge cair ou precisar ser reiniciado (ex.: após mudanças no
-> código), **peça ao usuário para reiniciá-lo** com `uv run acp serve`. O
-> subprocesso do bridge herda o contexto do terminal do usuário; tentar subi-lo
-> a partir do Core não funciona de forma confiável.
+> própria. Se o bridge cair ou precisar de ser reiniciado (ex.: após mudanças no
+> código), **peça ao utilizador para reiniciá-lo** com `uv run acp serve`. O
+> subprocesso do bridge herda o contexto do terminal do utilizador; tentar subi-lo
+> a partir do Core não funciona de forma fiável.
 
 Via CLI (recomendado):
 
@@ -81,6 +105,134 @@ O codex-cli 0.145+ suporta streamable HTTP nativamente:
 codex mcp add acp_bridge --url http://127.0.0.1:8000/mcp
 ```
 
+## Workflow padrão de delegação
+
+Siga este fluxo em todas as delegações:
+
+1. (Opcional) `acp_suggest_delegation(task)` — obtém um plano.
+2. (Opcional) `acp_estimate_turns(task)` — verifica o orçamento de turnos.
+3. `acp_list_agents()` — confirma que o agente desejado está `available`.
+4. `acp_delegate(agent, task, model=None, task_type="...", complexity="...")`.
+   - Use `model` só quando houver uma razão específica; deixe o bridge escolher.
+   - Use `task_type` e `complexity` para ativar o selector.
+5. `acp_wait(job_id, max_wait_seconds=120, tail_lines=50)` — bloqueia até terminal, raise_hand ou timeout.
+6. Se `status == "waiting_for_answer"`:
+   - Analisa `pending_question`.
+   - `acp_answer(job_id, resposta)` com a informação que falta.
+   - Volta ao passo 5.
+7. Quando terminado, inspeciona `result` e o `log` (se necessário, `acp_get_log`).
+8. Se o resultado for insuficiente, `acp_redelegate(job_id, nova_tarefa)` ou novo `acp_delegate`.
+9. Se for para integrar, `acp_merge(job_id, target_branch="main")`.
+
+> **Dica:** use `acp_wait` em vez de chamar `acp_status` em loop. `acp_wait` faz o polling eficiente e já devolve o log final.
+
+## Escolher agente e modelo
+
+Se não souberes qual agente, usa `acp_list_agents()` para ver os perfis. Cada perfil tem:
+- `role`: `junior_rapid` (vibe) ou `specialist_deep` (codex/devin).
+- `cost`: `cheap` (vibe, devin free) ou `expensive` (codex, devin pago).
+- `available`: se o binário está no `PATH`.
+- `models_supported`: modelos permitidos/descobertos.
+- `model_details`: pricing, capabilities, cost_benefit.
+
+### Critérios de escolha de `task_type` + `complexity`
+
+| `task_type` | Capacidade principal | Quando usar |
+|---|---|---|
+| `planning` | raciocínio + tool_use | planear uma arquitetura, dividir uma feature |
+| `coding` | code_quality | implementar/refactor/debug de código |
+| `research` | reasoning | pesquisar, sumarizar, comparar opções |
+| `debug` | code_quality + tool_use | encontrar e corrigir bugs |
+| `simple` | equilibrado | tarefas pequenas e bem definidas |
+
+| `complexity` | Significado | Gate mínimo de capability |
+|---|---|---|
+| `low` | tarefa pequena, bem definida | 2.0 |
+| `medium` | alguma ambiguidade, múltiplos passos | 3.0 |
+| `high` | arquitetura, muitos ficheiros, raciocínio profundo | 3.8 |
+
+O selector prefere: 1) modelos gratuitos que passam o gate, 2) modelos pagos que passam o gate (melhor cost/benefit), 3) modelos gratuitos abaixo do gate, 4) modelos pagos abaixo do gate (mais baratos).
+
+## Como escrever uma boa tarefa
+
+O texto da `task` é o único input que o subagente recebe. Escreve-o como se fosses delegar a um colega:
+
+1. **Contexto em 1-2 frases:** o que estamos a fazer e porquê.
+2. **Objetivo concreto:** o que deve ser produzido (ficheiro, função, teste, resposta).
+3. **Critérios de aceitação:** o que significa "pronto".
+4. **Restrições:** não alterar X, manter Y compatível, usar Z padrão.
+5. **Referências:** caminhos de ficheiros relevantes, nomes de funções, testes a manter/passar.
+6. **Sinal de finalização:** "quando terminares, chama `acp_done` com um sumário do que fizeste e quais ficheiros alteraste."
+
+Exemplo de boa tarefa:
+
+> "Implementa a função `parse_agent_toml(path: Path) -> dict` no módulo `acp_bridge/agents.py`. A função deve ler o ficheiro TOML e devolver um dicionário de `AgentDef`. Usa a stdlib `tomllib`. Mantém compatibilidade com `load_agents`. Adiciona um teste unitário em `tests/test_agents.py`. Quando terminares, chama `acp_done` com o sumário das alterações."
+
+Exemplo de má tarefa:
+
+> "Arranja o código." (demasiado vago; o subagente pode perder turnos a perguntar.)
+
+## Para subagentes ACP (Vibe, Codex, etc.)
+
+Se estás a correr dentro de um worktree ACP, estas regras aplicam-se a ti:
+
+- O teu espaço de trabalho é o `worktree` indicado no prompt. Faz todas as alterações lá dentro.
+- Podes usar as ferramentas MCP do `acp_bridge`:
+  - `acp_raise_hand(job_id, question)`: quando estás bloqueado, em dúvida, ou precisas de decisão do Core. Seja específico.
+  - `acp_get_answer(job_id)`: lê a resposta do Core. Se estiver vazia, espera alguns segundos e tenta de novo.
+  - `acp_done(job_id, result)`: chama quando a tarefa está concluída. O `result` deve ser um sumário estruturado.
+  - `acp_get_log(job_id, lines=50)`: podes usar para ver o teu próprio log se precisares de debug.
+- Não inicies outro ACP bridge. O bridge já está a correr em `http://127.0.0.1:8000/mcp`.
+- Não saias do worktree. Não corras comandos globais que afetem o repo principal (usa sempre paths relativos ao worktree).
+- Se a tarefa tiver vários passos, faz-os sequencialmente e sinaliza progresso no `result`.
+- Se errares, levanta a mão com a descrição do erro e o que tentaste.
+
+## Bridge tools — referência rápida
+
+### Planeamento / informação
+
+| Tool | Para quê | Quando usar |
+|---|---|---|
+| `acp_list_agents()` | Lista agentes, disponibilidade, modelos e pricing. | Antes de delegar para confirmar escolhas. |
+| `acp_suggest_delegation(task)` | Sugere um plano de delegação. | Quando a tarefa é grande e tens dúvidas em como dividi-la. |
+| `acp_estimate_turns(task)` | Estima `max_turns` para a tarefa. | Para validar se o orçamento é suficiente. |
+
+### Delegação
+
+| Tool | Para quê | Notas |
+|---|---|---|
+| `acp_delegate(agent, task, model, task_type, complexity)` | Cria um job e inicia o agente. | Use `task_type`+`complexity` em vez de `model`. |
+| `acp_delegate_parallel(tasks_json)` | Delega várias tarefas em paralelo. | `tasks` é JSON array de `{"agent": "...", "task": "..."}`. |
+| `acp_redelegate(job_id, new_task)` | Novo job a partir do branch do anterior. | Usa quando o resultado precisa de iteração. |
+
+### Ciclo de vida e observabilidade
+
+| Tool | Para quê | Quando usar |
+|---|---|---|
+| `acp_wait(job_id, max_wait_seconds, tail_lines)` | Bloqueia até terminal, raise_hand ou timeout. | SEMPRE após `acp_delegate`. |
+| `acp_status(job_id)` | Ver estado, pending_question, result. | Para verificações rápidas quando não queres bloquear. |
+| `acp_get_log(job_id, lines)` | Últimas linhas do log. | Para diagnosticar falhas. |
+| `acp_terminal_command(job_id)` | Comando para seguir o log em terminal local. | Quando queres ver em tempo real. |
+| `acp_list_jobs()` | Lista todos os jobs. | Visão geral. |
+
+### Mão levantada
+
+| Tool | Quem chama | Para quê |
+|---|---|---|
+| `acp_raise_hand(job_id, question)` | Subagente | Pede ajuda ao Core. |
+| `acp_get_answer(job_id)` | Subagente | Lê a resposta do Core. |
+| `acp_answer(job_id, answer)` | Core | Responde a uma mão levantada. |
+
+### Controlo e cleanup
+
+| Tool | Para quê |
+|---|---|
+| `acp_cancel(job_id, remove_worktree)` | Mata o job. |
+| `acp_pause(job_id)` / `acp_resume(job_id)` | Pausa/resume soft. |
+| `acp_merge(job_id, target_branch)` | Merge do branch do worktree. |
+| `acp_cleanup(older_than_seconds)` | Remove worktrees/logs de jobs terminados. |
+| `acp_summary()` | Estatísticas por agente. |
+
 ## CLI commands
 
 ```powershell
@@ -100,26 +252,18 @@ uv run acp logs <job_id> [--lines N]      # últimas linhas do log
 
 ## Importante: interagindo com o Devin CLI
 
-**Sempre que precisar interagir com o Devin CLI (rodar comandos, checar auth,
-listar modelos, etc.), use `acp_delegate` com o agente `devin`.** O Core
-(Devin) não tem acesso direto às credenciais do Devin CLI no subprocesso — o
-`devin auth status` funciona mas `devin models list` falha com "Not logged in"
-quando chamado via `subprocess.run` a partir do bridge. Delegar para o agente
-`devin` via `acp_delegate("devin", "...")` funciona porque o subprocesso do
-agente herda o contexto interativo correto.
+**Sempre que precisar interagir com o Devin CLI** (rodar comandos, checar auth, listar modelos, etc.), **use `acp_delegate` com o agente `devin`.** O Core (Devin) não tem acesso direto às credenciais do Devin CLI no subprocesso — o `devin auth status` funciona mas `devin models list` falha com "Not logged in" quando chamado via `subprocess.run` a partir do bridge. Delegar para o agente `devin` via `acp_delegate("devin", "...")` funciona porque o subprocesso do agente herda o contexto interativo correto.
 
 ## Discovery de agentes (`acp discover`)
 
-O comando `acp discover` gera `.worktrees/agents.discovered.toml` (cache
-incremental, gitignored) com:
+O comando `acp discover` gera `.worktrees/agents.discovered.toml` (cache incremental, gitignored) com:
 
 - **Agentes instalados** (detectados via `shutil.which`)
 - **Modelos disponíveis** por agente:
   - devin: `devin models list` (via `acp_delegate` — ver nota acima)
   - codex: `~/.codex/models_cache.json` + `~/.codex/config.toml` (default)
-  - vibe: só o que o usuário definir em `allowed_models` no `agents.toml`
-- **Pricing**: do Devin (autoritativo) ou do OpenRouter (estimativa, marcada
-  com `pricing_source = "openrouter_estimate"`)
+  - vibe: só o que o utilizador definir em `allowed_models` no `agents.toml`
+- **Pricing**: do Devin (autoritativo) ou do OpenRouter (estimativa, marcada com `pricing_source = "openrouter_estimate"`)
 - **Benchmarks** do OpenRouter (`GET /api/v1/models`, público):
   - `coding_index` → capability `code_quality` (1-5)
   - `agentic_index` → capability `tool_use` (1-5)
@@ -130,23 +274,15 @@ incremental, gitignored) com:
 
 O cache **persiste indefinidamente** e é atualizado de três formas:
 
-1. **`acp discover --force`**: refresh completo. Re-busca tudo (CLIs +
-   OpenRouter). Use quando quiser re-sincronizar pricing/benchmarks.
-2. **`acp discover --verify`**: checa só quais modelos ainda existem em cada
-   CLI, remove os que saíram do catálogo, adiciona novos (sem pricing).
-   Não faz chamadas ao OpenRouter. Rápido. **Roda automaticamente no startup
-   do bridge (`acp serve`)** se o cache já existe.
-3. **Lazy refresh (automático)**: quando `acp_delegate(model=X)` é chamado e
-   o cache daquele modelo tem mais de 1 dia, o bridge faz **uma** chamada ao
-   OpenRouter (que retorna todos os modelos de uma vez) e atualiza **todos**
-   os modelos stale do cache, não só o pedido. Evita fetches repetidos quando
-   múltiplos modelos são usados em sequência.
+1. **`acp discover --force`**: refresh completo. Re-busca tudo (CLIs + OpenRouter). Use quando quiser re-sincronizar pricing/benchmarks.
+2. **`acp discover --verify`**: checa só quais modelos ainda existem em cada CLI, remove os que saíram do catálogo, adiciona novos (sem pricing). Não faz chamadas ao OpenRouter. Rápido. **Roda automaticamente no startup do bridge (`acp serve`)** se o cache já existe.
+3. **Lazy refresh (automático)**: quando `acp_delegate(model=X)` é chamado e o cache daquele modelo tem mais de 1 dia, o bridge faz **uma** chamada ao OpenRouter (que retorna todos os modelos de uma vez) e atualiza **todos** os modelos stale do cache, não só o pedido. Evita fetches repetidos quando múltiplos modelos são usados em sequência.
 
 Cada modelo no cache tem `cached_at` (timestamp do último refresh individual).
 
 ### `allowed_models` no `agents.toml`
 
-O usuário pode restringir quais modelos um agente pode usar:
+O utilizador pode restringir quais modelos um agente pode usar:
 
 ```toml
 [agents.devin]
@@ -156,42 +292,7 @@ allowed_models = ["claude-opus-5", "gpt-5.6-luna", "glm-5.2"]
 allowed_models = ["gpt-5.6-luna", "gpt-5.6-terra"]
 ```
 
-Se `allowed_models` está vazio ou ausente, todos os modelos descobertos são
-permitidos. O `acp_delegate(agent, task, model=...)` valida o modelo contra
-`allowed_models` e os modelos descobertos antes de criar o job.
-
-## Bridge tools
-
-- `acp_list_agents` — profiles (Core, Vibe, Codex) com `available` flag, `model_default`, `models_supported`, `model_details` (pricing, capabilities, cost_benefit)
-- `acp_suggest_delegation(task)` — proposes a plan
-- `acp_estimate_turns(task)` — estima orçamento de turnos
-- `acp_delegate(agent, task, model=None, task_type=None, complexity=None)` — creates a git worktree and spawns the agent; `model` opcional valida contra `allowed_models` e discovered. Se `model` omitido mas `task_type`+`complexity` passados, o bridge auto-seleciona o melhor modelo (prefere free, matching por capability). Fallback automático em falha de tokens/limite.
-- `acp_status(job_id)` — job status, pending questions, PID, worktree, timestamps
-- `acp_wait(job_id, timeout=120, poll_interval=0.5, tail_lines=50)` — bloqueia até o job terminar, levantar a mão, ou timeout; retorna status + result + log tail (elimina sleep-polling)
-- `acp_list_jobs` — all jobs com `max_turns`, `duration_seconds`, `cost_tier`
-- `acp_raise_hand(job_id, question)` — called by an ACP agent to ask Core
-- `acp_answer(job_id, answer)` — Core answers the raised hand
-- `acp_get_answer(job_id)` — ACP agent reads the answer (one-shot)
-- `acp_done(job_id, result)` — ACP agent marks completion
-- `acp_get_log(job_id, lines)` — tail the agent output log
-- `acp_terminal_command(job_id)` — PowerShell command to follow the log live
-- `acp_cancel(job_id, remove_worktree?)` — mata o processo e marca `cancelled`
-- `acp_pause(job_id)` / `acp_resume(job_id)` — pausa soft (status only)
-- `acp_redelegate(job_id, new_task)` — novo job herdando o branch do anterior
-- `acp_delegate_parallel(tasks_json)` — dispara múltiplos jobs concorrentes
-- `acp_merge(job_id, target_branch?)` — merge do branch do job em `main`
-- `acp_summary()` — resumo por agente: total, sucesso, tempo médio
-- `acp_cleanup(older_than_seconds=0)` — remove worktrees e logs de jobs terminados (completed/failed/cancelled); jobs em running nunca são tocados; registro SQLite preservado
-
-## Typical flow
-
-1. Core (Devin) calls `acp_suggest_delegation` and then `acp_delegate`.
-2. The ACP agent runs inside `.worktrees/<job-id>`.
-3. If the agent needs help, it calls `acp_raise_hand`.
-4. Core sees `pending_question` in `acp_status` and replies with `acp_answer`.
-5. The agent reads the answer via `acp_get_answer` and continues.
-6. On finish, the agent calls `acp_done`; the bridge updates the job to `completed`.
-7. Se o agente terminar sem chamar `acp_done`, o bridge reconcilia via exit code.
+Se `allowed_models` está vazio ou ausente, todos os modelos descobertos são permitidos. O `acp_delegate(agent, task, model=...)` valida o modelo contra `allowed_models` e os modelos descobertos antes de criar o job.
 
 ## Tests
 
@@ -209,9 +310,7 @@ uv run python -m unittest discover tests/ -v
 uv run python -m unittest discover -s it -t . -v
 ```
 
-8 testes que sobem o bridge como subprocess em porta livre e validam
-end-to-end com Vibe e Codex reais. Testes pulam automaticamente se o
-agente necessário não está no PATH.
+8 testes que sobem o bridge como subprocess em porta livre e validam end-to-end com Vibe e Codex reais. Testes pulam automaticamente se o agente necessário não está no PATH.
 
 Última execução completa: 8/8 OK em ~176s — commit `dfd59db`.
 
