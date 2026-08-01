@@ -1,0 +1,8 @@
+[project]
+name = "validandoacps"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "fastmcp>=4.0.0b1",
+    "fastmcp-tasks>=4.0.0b1",
+]
