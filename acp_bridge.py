@@ -108,7 +108,23 @@ def _create_worktree(job_id: str) -> Path:
     return worktree
 
 
-def _build_prompt(agent: str, task: str, job_id: str, worktree: Path) -> str:
+def _estimate_max_turns(task: str) -> int:
+    """Estimate a flexible turn budget for an ACP task."""
+    task_l = task.lower()
+    words = len(task.split())
+    base = max(5, words // 3)
+
+    if any(w in task_l for w in ("ask", "question", "doubt", "duvida", "perguntar", "pergunta")):
+        base += 10
+    if any(w in task_l for w in ("implement", "sistema", "arquitetura", "complex", "grande", "muitos", "multiple")):
+        base += 10
+    if any(w in task_l for w in ("simple", "pequeno", "facil", "easy", "criar arquivo", "create a file")):
+        base -= 2
+
+    return min(40, max(5, base))
+
+
+def _build_prompt(agent: str, task: str, job_id: str, worktree: Path, max_turns: int) -> str:
     base = (
         f"You are an ACP subagent named {agent} running in worktree {worktree} "
         f"for job {job_id}.\n"
@@ -118,6 +134,8 @@ def _build_prompt(agent: str, task: str, job_id: str, worktree: Path) -> str:
         "- acp_get_answer(job_id): read the Core's answer. If it returns an empty string, "
         "wait a few seconds and call it again until the answer appears.\n"
         "- acp_done(job_id, result): call this when you finish the task.\n\n"
+        f"You have a flexible turn budget of approximately {max_turns}. Use it efficiently. "
+        "If you are running low or need more, raise your hand with a short justification.\n\n"
         "Rules:\n"
         "1. Do everything inside the worktree.\n"
         "2. If something is unclear, ask the Core via acp_raise_hand.\n"
@@ -127,9 +145,9 @@ def _build_prompt(agent: str, task: str, job_id: str, worktree: Path) -> str:
     return base
 
 
-def _agent_command(agent: str, task: str, job_id: str, worktree: Path) -> list[str]:
+def _agent_command(agent: str, task: str, job_id: str, worktree: Path, max_turns: int) -> list[str]:
     if agent == "vibe":
-        prompt = _build_prompt(agent, task, job_id, worktree)
+        prompt = _build_prompt(agent, task, job_id, worktree, max_turns)
         return [
             "vibe",
             "-p",
@@ -139,12 +157,12 @@ def _agent_command(agent: str, task: str, job_id: str, worktree: Path) -> list[s
             "--auto-approve",
             "--trust",
             "--max-turns",
-            "5",
+            str(max_turns),
             "--output",
             "text",
         ]
     elif agent == "codex":
-        prompt = _build_prompt(agent, task, job_id, worktree)
+        prompt = _build_prompt(agent, task, job_id, worktree, max_turns)
         return [
             "codex",
             "exec",
@@ -213,6 +231,20 @@ def acp_suggest_delegation(task: str) -> str:
 
 
 @mcp.tool()
+def acp_estimate_turns(task: str) -> str:
+    """Estimate the recommended number of turns for a task before delegating."""
+    return json.dumps(
+        {
+            "task": task,
+            "estimated_max_turns": _estimate_max_turns(task),
+            "note": "This is a flexible budget. The ACP agent will be informed of the limit.",
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
 async def acp_delegate(agent: str, task: str) -> str:
     """Delegate a task to an ACP agent. Returns job_id immediately.
 
@@ -220,16 +252,20 @@ async def acp_delegate(agent: str, task: str) -> str:
     """
     job_id = f"acp-{uuid.uuid4().hex[:8]}"
 
+    # estimate a flexible turn budget and inform the agent
+    max_turns = _estimate_max_turns(task)
+
     # create worktree in a thread so we do not block the event loop
     worktree = await asyncio.to_thread(_create_worktree, job_id)
     log_file = WORKTREES_DIR / f"{job_id}.log"
-    cmd = _agent_command(agent, task, job_id, worktree)
+    cmd = _agent_command(agent, task, job_id, worktree, max_turns)
 
     # start the agent and redirect its output to a log file
     log_file.write_text(
         f"# Job {job_id} | Agent: {agent} | Started: {_now()}\n"
         f"# Command: {' '.join(cmd)}\n"
         f"# Worktree: {worktree}\n"
+        f"# Max turns: {max_turns}\n"
         "=" * 60 + "\n",
         encoding="utf-8",
     )
@@ -255,6 +291,7 @@ async def acp_delegate(agent: str, task: str) -> str:
         "log_file": str(log_file),
         "pid": process.pid,
         "cmd": " ".join(cmd),
+        "max_turns": max_turns,
         "status": "running",
         "pending_question": None,
         "answer": None,
@@ -270,6 +307,7 @@ async def acp_delegate(agent: str, task: str) -> str:
             "worktree": str(worktree),
             "pid": process.pid,
             "log_file": str(log_file),
+            "max_turns": max_turns,
         },
         indent=2,
         ensure_ascii=False,
@@ -298,6 +336,7 @@ def acp_status(job_id: str) -> str:
             "pid": s["pid"],
             "cmd": s["cmd"],
             "log_file": s["log_file"],
+            "max_turns": s.get("max_turns"),
             "created_at": s["created_at"],
             "result": s["result"],
         },
