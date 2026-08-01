@@ -50,6 +50,14 @@ def main(argv: list[str] | None = None) -> int:
     p_logs.add_argument("--host", default="127.0.0.1")
     p_logs.add_argument("--port", type=int, default=8000)
 
+    p_wait = sub.add_parser("wait", help="Block until a job finishes, raises hand, or times out.")
+    p_wait.add_argument("job_id")
+    p_wait.add_argument("--timeout", type=int, default=120, help="Max seconds to wait (default 120).")
+    p_wait.add_argument("--poll-interval", type=float, default=0.5, help="Seconds between polls (default 0.5).")
+    p_wait.add_argument("--tail-lines", type=int, default=50, help="Lines of log to include in result (default 50).")
+    p_wait.add_argument("--host", default="127.0.0.1")
+    p_wait.add_argument("--port", type=int, default=8000)
+
     args = parser.parse_args(argv)
 
     if args.command == "serve":
@@ -80,6 +88,13 @@ def _remote_command(args: argparse.Namespace) -> int:
                 result = await client.call_tool("acp_list_jobs", {})
             elif args.command == "logs":
                 result = await client.call_tool("acp_get_log", {"job_id": args.job_id, "lines": args.lines})
+            elif args.command == "wait":
+                result = await client.call_tool("acp_wait", {
+                    "job_id": args.job_id,
+                    "timeout": args.timeout,
+                    "poll_interval": args.poll_interval,
+                    "tail_lines": args.tail_lines,
+                })
             else:
                 print(f"unknown command: {args.command}", file=sys.stderr)
                 return 2

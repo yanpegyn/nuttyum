@@ -81,6 +81,7 @@ codex mcp add acp_bridge --url http://127.0.0.1:8000/mcp
 uv run acp serve                          # sobe o servidor MCP
 uv run acp delegate <agent> <task>        # delega uma tarefa
 uv run acp status <job_id>                # status de um job
+uv run acp wait <job_id> [--timeout 120]  # bloqueia até terminar/raise_hand/timeout
 uv run acp jobs                           # lista todos os jobs
 uv run acp logs <job_id> [--lines N]      # últimas linhas do log
 ```
@@ -92,6 +93,7 @@ uv run acp logs <job_id> [--lines N]      # últimas linhas do log
 - `acp_estimate_turns(task)` — estima orçamento de turnos
 - `acp_delegate(agent, task)` — creates a git worktree and spawns the agent
 - `acp_status(job_id)` — job status, pending questions, PID, worktree, timestamps
+- `acp_wait(job_id, timeout=120, poll_interval=0.5, tail_lines=50)` — bloqueia até o job terminar, levantar a mão, ou timeout; retorna status + result + log tail (elimina sleep-polling)
 - `acp_list_jobs` — all jobs com `max_turns`, `duration_seconds`, `cost_tier`
 - `acp_raise_hand(job_id, question)` — called by an ACP agent to ask Core
 - `acp_answer(job_id, answer)` — Core answers the raised hand

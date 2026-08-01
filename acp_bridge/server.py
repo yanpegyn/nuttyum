@@ -272,6 +272,66 @@ def _register_tools(mcp: FastMCP, bridge: Bridge) -> None:
         )
 
     @mcp.tool()
+    async def acp_wait(
+        job_id: str, timeout: int = 120, poll_interval: float = 0.5, tail_lines: int = 50
+    ) -> str:
+        """Block until a job reaches a terminal state, the agent raises its hand, or timeout.
+
+        Returns the final status, result, and the last ``tail_lines`` of the log.
+        If the agent raised its hand, ``status`` will be ``waiting_for_answer`` —
+        call ``acp_answer`` then ``acp_wait`` again to continue waiting.
+        This eliminates the need for sleep-polling from the Core side.
+        """
+        job = bridge.store.get_job(job_id)
+        if job is None:
+            return _err("job not found")
+
+        terminal = {"completed", "failed", "cancelled", "unknown"}
+        elapsed = 0.0
+        while elapsed < timeout:
+            bridge._refresh_process_status(job_id)
+            job = bridge.store.get_job(job_id)
+            if job is None:
+                return _err("job disappeared during wait")
+            status = job["status"]
+            # Return early if the agent raised its hand so Core can answer.
+            if status not in terminal and job["pending_question"]:
+                break
+            if status in terminal:
+                break
+            await asyncio.sleep(poll_interval)
+            elapsed += poll_interval
+
+        # Re-read final state and attach log tail.
+        bridge._refresh_process_status(job_id)
+        job = bridge.store.get_job(job_id)
+        if job is None:
+            return _err("job disappeared during wait")
+        status = job["status"]
+        reason = "terminal" if status in terminal else (
+            "raised_hand" if job["pending_question"] else "timeout"
+        )
+        log_text = ""
+        log_path = Path(job["log_file"])
+        if log_path.exists():
+            all_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            log_text = "\n".join(all_lines[-tail_lines:])
+        return _ok(
+            {
+                "job_id": job_id,
+                "agent": job["agent"],
+                "status": status,
+                "wait_reason": reason,
+                "pending_question": job["pending_question"],
+                "result": job["result"],
+                "created_at": job["created_at"],
+                "finished_at": job["finished_at"],
+                "elapsed_seconds": round(elapsed, 1),
+                "log_tail": log_text,
+            }
+        )
+
+    @mcp.tool()
     def acp_list_jobs() -> str:
         """List all ACP jobs and their status."""
         jobs = bridge.store.list_jobs()

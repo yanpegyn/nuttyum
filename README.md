@@ -43,6 +43,7 @@ AUTO_REVIEW_TODOBOARD.md  # checklist de revisão com resultados dos testes
 | `acp_estimate_turns` | Estima quantos turnos serão necessários |
 | `acp_delegate` | Cria um worktree e inicia o agente ACP |
 | `acp_status` | Verifica o status de um job |
+| `acp_wait` | Bloqueia até o job terminar, levantar a mão, ou timeout (com log tail) |
 | `acp_list_jobs` | Lista todos os jobs com `max_turns`, `duration`, `cost_tier` |
 | `acp_raise_hand` | ACP pede ajuda para a Core |
 | `acp_answer` | Core responde a uma pergunta do ACP |
@@ -125,6 +126,26 @@ uv run acp status <job_id>
 uv run acp logs <job_id>
 uv run acp jobs
 ```
+
+#### Esperar sem sleep-polling (`acp_wait`)
+
+Em vez de ficar chamando `acp_status` em loop com sleeps, use `acp_wait` —
+ela bloqueia no servidor até o job terminar, o agente levantar a mão, ou
+atingir o timeout. Retorna o status final, o resultado e as últimas linhas
+do log:
+
+```powershell
+uv run acp wait <job_id> --timeout 300
+```
+
+Via MCP (Devin):
+
+```
+acp_bridge:acp_wait(job_id, timeout=300)
+```
+
+Se `wait_reason` for `raised_hand`, responda com `acp_answer` e chame
+`acp_wait` novamente para continuar esperando.
 
 Se o ACP levantar a mão:
 
