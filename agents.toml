@@ -1,0 +1,23 @@
+# ACP Bridge — declarative agent definitions
+# Loaded by acp_bridge.agents with tomllib (stdlib).
+# Placeholders interpolated in `args`: {prompt}, {worktree}, {max_turns}, {job_id}
+
+[agents.vibe]
+role = "junior_rapid"
+cost = "cheap"
+exec = "vibe"
+args = ["-p", "{prompt}", "--workdir", "{worktree}", "--auto-approve", "--trust", "--max-turns", "{max_turns}", "--output", "text"]
+use_for = ["simples", "exploracao", "scaffolding", "refatoracoes_pequenas"]
+limits = "pode errar; exige orientacao"
+
+[agents.codex]
+role = "specialist_deep"
+cost = "expensive"
+exec = "codex"
+# --dangerously-bypass-approvals-and-sandbox is required on Windows because
+# codex-windows-sandbox-setup.exe is missing in codex-cli 0.145, which makes
+# -s workspace-write fail on every apply_patch/exec call. The worktree itself
+# already provides filesystem isolation, so this is acceptable for the bridge.
+args = ["exec", "-C", "{worktree}", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"]
+use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil"]
+limits = "use com moderacao por custo"

@@ -1,0 +1,100 @@
+"""CLI entry point for the ACP Bridge (``acp`` command)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import server as server_mod
+
+
+def _print_json(text: str) -> None:
+    try:
+        parsed = json.loads(text)
+        print(json.dumps(parsed, indent=2, ensure_ascii=False))
+    except (json.JSONDecodeError, TypeError):
+        print(text)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="acp",
+        description="ACP Bridge — delegate tasks to Vibe/Codex via a local MCP server.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_serve = sub.add_parser("serve", help="Start the MCP HTTP server.")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8000)
+
+    p_delegate = sub.add_parser("delegate", help="Delegate a task to an agent.")
+    p_delegate.add_argument("agent", help="Agent name (e.g. vibe, codex).")
+    p_delegate.add_argument("task", help="Task description.")
+    p_delegate.add_argument("--host", default="127.0.0.1")
+    p_delegate.add_argument("--port", type=int, default=8000)
+
+    p_status = sub.add_parser("status", help="Show status of a job.")
+    p_status.add_argument("job_id")
+    p_status.add_argument("--host", default="127.0.0.1")
+    p_status.add_argument("--port", type=int, default=8000)
+
+    p_jobs = sub.add_parser("jobs", help="List all jobs.")
+    p_jobs.add_argument("--host", default="127.0.0.1")
+    p_jobs.add_argument("--port", type=int, default=8000)
+
+    p_logs = sub.add_parser("logs", help="Tail a job's log.")
+    p_logs.add_argument("job_id")
+    p_logs.add_argument("--lines", type=int, default=50)
+    p_logs.add_argument("--host", default="127.0.0.1")
+    p_logs.add_argument("--port", type=int, default=8000)
+
+    args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        server_mod.run(host=args.host, port=args.port)
+        return 0
+
+    # Remote commands talk to a running bridge over HTTP via FastMCP client.
+    return _remote_command(args)
+
+
+def _remote_command(args: argparse.Namespace) -> int:
+    # Import lazily so `acp serve` doesn't require the client dependency path.
+    try:
+        from fastmcp import Client
+    except ImportError as exc:
+        print(f"fastmcp client not available: {exc}", file=sys.stderr)
+        return 2
+
+    url = f"http://{args.host}:{args.port}/mcp"
+
+    async def _run() -> int:
+        async with Client(url) as client:
+            if args.command == "delegate":
+                result = await client.call_tool("acp_delegate", {"agent": args.agent, "task": args.task})
+            elif args.command == "status":
+                result = await client.call_tool("acp_status", {"job_id": args.job_id})
+            elif args.command == "jobs":
+                result = await client.call_tool("acp_list_jobs", {})
+            elif args.command == "logs":
+                result = await client.call_tool("acp_get_log", {"job_id": args.job_id, "lines": args.lines})
+            else:
+                print(f"unknown command: {args.command}", file=sys.stderr)
+                return 2
+            for item in result.content:
+                if hasattr(item, "text"):
+                    _print_json(item.text)
+                else:
+                    print(item)
+            if result.data and not result.content:
+                _print_json(result.data)
+        return 0
+
+    import asyncio
+    return asyncio.run(_run())
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

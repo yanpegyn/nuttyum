@@ -4,38 +4,35 @@ Experimento de **Agent Communication Protocol (ACP)** para delegar tarefas de um
 
 ## O que já funciona
 
-- **Sessões isoladas por tarefa**  
-  Cada delegação cria um `git worktree` em `.worktrees/<job-id>`, garantindo que o agente ACP não suje o repositório principal.
+- **Pacote instalável `acp_bridge/`** com CLI própria (`acp serve`, `acp delegate`, `acp status`, `acp jobs`, `acp logs`).
+- **Agentes declarativos em `agents.toml`** — adicione ou ajuste agentes sem mexer no código.
+- **Estado persistente em SQLite** — jobs, perguntas, respostas e resultados sobrevivem a reinícios do bridge.
+- **Sessões isoladas por tarefa** — cada delegação cria um `git worktree` em `.worktrees/<job-id>`.
+- **Delegação para Vibe e Codex** — ambos via subprocesso, mesmo padrão.
+- **Comunicação bidirecional Core ↔ ACP** — `acp_raise_hand` / `acp_answer` / `acp_get_answer`.
+- **Orquestração rica** — `acp_cancel`, `acp_pause`/`acp_resume`, `acp_redelegate`, `acp_delegate_parallel`, `acp_merge`.
+- **Observabilidade** — `acp_summary`, timestamps, duração e `cost_tier` por job.
+- **Reconciliação ao reiniciar** — jobs órfãos (PID morto) são marcados; histórico preservado.
 
-- **Registro automático de jobs**  
-  O bridge guarda `job_id`, agente, tarefa, PID, diretório de trabalho, status e resultado.
+## Estrutura do projeto
 
-- **Orquestração com MCP**  
-  O Devin chama o bridge como um servidor MCP via Devin Desktop (ou `.devin/config.json`) e dispara tarefas.
-
-- **Delegação para Vibe (experimental)**  
-  - Cria o worktree.
-  - Inicia o Vibe com `--auto-approve`, `--trust` e limite de turnos.
-  - Captura stdout/stderr em `.worktrees/<job-id>.log`.
-  - Vibe consegue criar arquivos e executar tarefas no worktree.
-
-- **Comunicação bidirecional Core ↔ ACP**  
-  - O agente ACP pode **levantar a mão** com `acp_raise_hand(job_id, question)`.
-  - A Core responde com `acp_answer(job_id, answer)`.
-  - O agente lê a resposta com `acp_get_answer(job_id)`.
-  - A Core monitora via `acp_status` e `acp_pending_question`.
-
-- **Sugestão de delegação**  
-  `acp_suggest_delegation(task)` devolve um plano com quem faz o quê (Vibe para partes rápidas, Codex para partes profundas, Devin para integrar).
-
-- **Estimativa flexível de turnos**  
-  `acp_estimate_turns(task)` calcula um orçamento de turnos com base no tamanho e nas palavras-chave da tarefa. O agente Vibe é informado desse orçamento e pode pedir mais via `acp_raise_hand`.
-
-- **Ferramentas de acompanhamento**  
-  - `acp_list_jobs` — lista todos os jobs.
-  - `acp_status(job_id)` — status completo, pergunta pendente e resposta pronta.
-  - `acp_get_log(job_id, lines)` — últimas linhas do log do agente.
-  - `acp_terminal_command(job_id)` — comando para fazer `tail` no log no terminal do Devin Desktop.
+```
+acp_bridge/
+  __init__.py
+  __main__.py        # python -m acp_bridge
+  cli.py             # CLI argparse (acp serve / delegate / status / jobs / logs)
+  server.py          # FastMCP server + todas as tools
+  sessions.py        # SessionStore SQLite (stdlib sqlite3)
+  worktree.py        # git worktree create/remove/commit/merge
+  agents.py          # carrega agents.toml (stdlib tomllib)
+  prompts.py         # build_prompt para subagentes
+acp_bridge.py        # shim que roda acp_bridge.server (compatibilidade)
+agents.toml          # definição declarativa dos agentes
+tests/
+  test_agents.py
+  test_worktree.py
+  test_sessions.py
+```
 
 ## Ferramentas do MCP
 
@@ -46,17 +43,38 @@ Experimento de **Agent Communication Protocol (ACP)** para delegar tarefas de um
 | `acp_estimate_turns` | Estima quantos turnos serão necessários |
 | `acp_delegate` | Cria um worktree e inicia o agente ACP |
 | `acp_status` | Verifica o status de um job |
-| `acp_list_jobs` | Lista todos os jobs ativos/finalizados |
+| `acp_list_jobs` | Lista todos os jobs com `max_turns`, `duration`, `cost_tier` |
 | `acp_raise_hand` | ACP pede ajuda para a Core |
 | `acp_answer` | Core responde a uma pergunta do ACP |
-| `acp_get_answer` | ACP lê a resposta da Core |
+| `acp_get_answer` | ACP lê a resposta da Core (one-shot) |
 | `acp_done` | ACP sinaliza conclusão da tarefa |
-| `acp_get_log` | Lê o log do agente |
-| `acp_terminal_command` | Comando para acompanhar o log |
+| `acp_get_log` | Lê as últimas linhas do log do agente |
+| `acp_terminal_command` | Comando para acompanhar o log ao vivo |
+| `acp_cancel` | Cancela um job (terminate + status cancelled) |
+| `acp_pause` | Pausa soft (status only) |
+| `acp_resume` | Retoma um job pausado |
+| `acp_redelegate` | Cria novo job herdando o branch do anterior |
+| `acp_delegate_parallel` | Dispara múltiplos jobs concorrentes (JSON) |
+| `acp_merge` | Faz merge do branch do job em `main` |
+| `acp_summary` | Resumo por agente: total, sucesso, tempo médio |
 
 ## Quick start
 
 ### 1. Subir o bridge
+
+Via CLI (recomendado):
+
+```powershell
+uv run acp serve
+```
+
+Ou via módulo:
+
+```powershell
+uv run python -m acp_bridge
+```
+
+Ou via shim (compatibilidade):
 
 ```powershell
 uv run python acp_bridge.py
@@ -70,8 +88,6 @@ O servidor fica em `http://127.0.0.1:8000/mcp`.
 - URL: `http://127.0.0.1:8000/mcp`
 - Transport: Streamable HTTP
 
-A visualização no Devin Desktop (inclusive terminais) já funciona após o cadastro.
-
 ### 3. Registrar no Vibe
 
 Vibe exige um header de autenticação para evitar o prompt OAuth:
@@ -80,39 +96,75 @@ Vibe exige um header de autenticação para evitar o prompt OAuth:
 vibe mcp add acp_bridge --url http://127.0.0.1:8000/mcp --header "Authorization=Bearer none"
 ```
 
-### 4. Delegar uma tarefa
+### 4. Registrar no Codex
 
-No Devin:
+O codex-cli 0.145+ suporta streamable HTTP nativamente:
+
+```powershell
+codex mcp add acp_bridge --url http://127.0.0.1:8000/mcp
+```
+
+### 5. Delegar uma tarefa
+
+Via MCP (Devin):
 
 ```
-pedir para acp_bridge:acp_delegate com agent=vibe, task="Create a file README.md ..."
+acp_bridge:acp_delegate com agent=vibe, task="Create a file README.md ..."
 ```
 
-Ou via `mcp_call_tool`.
+Via CLI:
 
-### 5. Acompanhar
-
+```powershell
+uv run acp delegate vibe "Create a file marker.txt with hello"
 ```
-acp_bridge:acp_status(job_id)
-acp_bridge:acp_get_log(job_id)
+
+### 6. Acompanhar
+
+```powershell
+uv run acp status <job_id>
+uv run acp logs <job_id>
+uv run acp jobs
 ```
 
 Se o ACP levantar a mão:
 
 ```
-acp_bridge:acp_status(job_id)  # ver pending_question
+acp_bridge:acp_status(job_id)        # ver pending_question
 acp_bridge:acp_answer(job_id, "resposta")
 ```
 
-## O que ainda não é perfeito
+## Por que Streamable HTTP, e não stdio
 
-- **Log duplicado**: o arquivo de log `.worktrees/<job-id>.log` repete o cabeçalho. É um detalhe de I/O do `subprocess.Popen` que ainda precisa ser ajustado.
-- **Codex**: ainda não integrado como ACP consumidor do bridge. `codex exec` roda, mas sem acesso às tools do bridge.
-- **MCP OAuth**: o workaround é o header `Authorization=Bearer none` no Vibe.
+O bridge é um **coordenador multiagente compartilhado**: Devin/Core, Vibe e Codex são clientes independentes que precisam acessar a mesma sessão, o mesmo `job_id`, as mesmas perguntas e respostas. Um servidor stdio seria iniciado separadamente por cada cliente, criando instâncias isoladas do `SessionStore` e quebrando o fluxo `acp_raise_hand` → `acp_answer` → `acp_get_answer`. HTTP local em `127.0.0.1` mantém um único estado compartilhado.
 
-## Próximos passos
+## Testes
 
-1. Limpar o log do agente.
-2. Integrar Codex como agente ACP com MCP.
-3. Persistir o estado dos jobs em disco/Redis em vez de memória.
-4. Adicionar `acp_pause`/`acp_resume` para maior controle da Core.
+```powershell
+uv run python -m unittest discover tests/ -v
+```
+
+## Configuração de agentes
+
+`agents.toml` define cada agente declarativamente. Placeholders interpolados nos `args`:
+
+- `{prompt}` — prompt construído pelo bridge
+- `{worktree}` — caminho do git worktree
+- `{max_turns}` — orçamento de turnos estimado
+- `{job_id}` — id do job
+
+```toml
+[agents.codex]
+role = "specialist_deep"
+cost = "expensive"
+exec = "codex"
+args = ["exec", "-C", "{worktree}", "-s", "workspace-write", "{prompt}"]
+use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil"]
+limits = "use com moderacao por custo"
+```
+
+## Notas
+
+- O bridge faz `loopback` em `127.0.0.1` apenas. Sem autenticação para o protótipo local.
+- O SQLite fica em `.worktrees/acp_bridge.sqlite3` (WAL mode).
+- O `acp_merge` faz `git add -A && git commit` no worktree antes do merge, pois os agentes não commitam.
+- `acp_status` reconcilia o exit code do processo: se o agente terminar sem chamar `acp_done`, o bridge marca `completed` (exit 0) ou `failed` (exit ≠ 0).
