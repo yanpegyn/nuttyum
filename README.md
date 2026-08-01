@@ -162,7 +162,7 @@ Por isso existe o script `.devin/start-nuttyum.ps1`: ele sobe o bridge como proc
 
 ### O atalho `DevinORK.lnk`
 
-Foi criado um atalho em `C:\Users\pegyn\Desktop\DevinORK.lnk` que automatiza o fluxo completo:
+Foi criado um atalho em `%USERPROFILE%\Desktop\DevinORK.lnk` que automatiza o fluxo completo:
 
 1. executa `.devin/start-nuttyum.ps1` (sobe o bridge fora da IDE);
 2. em seguida abre o Devin Desktop.
@@ -176,15 +176,15 @@ Configuração do atalho:
 | WorkingDirectory | `<REPO>` (raiz do projeto) |
 | IconLocation | `<DEVIN_EXE>,0` |
 
-Com `<REPO> = C:\Users\pegyn\Projetos\ValidandoACPs` e `<DEVIN_EXE> = C:\Users\pegyn\AppData\Local\Programs\Devin\Devin.exe`.
+Com `<REPO> = %USERPROFILE%\Projetos\nuttyum` e `<DEVIN_EXE> = %LOCALAPPDATA%\Programs\Devin\Devin.exe`.
 
 ### Como (re)criar o atalho
 
 **Opção A — PowerShell (recomendado):**
 
 ```powershell
-$repo = "C:\Users\pegyn\Projetos\ValidandoACPs"
-$devinExe = "C:\Users\pegyn\AppData\Local\Programs\Devin\Devin.exe"
+$repo = Join-Path $env:USERPROFILE "Projetos\nuttyum"
+$devinExe = Join-Path $env:LOCALAPPDATA "Programs\Devin\Devin.exe"
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut("$env:USERPROFILE\Desktop\DevinORK.lnk")
 $lnk.TargetPath = "C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe"

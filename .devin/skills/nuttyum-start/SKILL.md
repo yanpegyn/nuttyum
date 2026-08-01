@@ -22,7 +22,7 @@ Start the Nuttyum MCP server so that Devin Desktop, Vibe, and Codex can connect 
      taskkill /PID <PID> /F
      ```
 
-2. **Start the bridge** as a backgrounded process from the project root (`C:\Users\pegyn\Projetos\ValidandoACPs`):
+2. **Start the bridge** as a backgrounded process from the project root (`%USERPROFILE%\Projetos\nuttyum`):
 
    ```powershell
    uv run nuttyum serve
