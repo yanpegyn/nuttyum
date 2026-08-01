@@ -118,14 +118,31 @@ uv run acp logs <job_id> [--lines N]      # últimas linhas do log
 
 ## Tests
 
+### Unitários (rápidos, sem agentes)
+
 ```powershell
 uv run python -m unittest discover tests/ -v
 ```
+
+16 testes cobrindo `agents.toml` parsing, SessionStore SQLite e worktree.
+
+### Integração (sobem bridge + agentes reais, ~3min)
+
+```powershell
+uv run python -m unittest discover -s it -t . -v
+```
+
+8 testes que sobem o bridge como subprocess em porta livre e validam
+end-to-end com Vibe e Codex reais. Testes pulam automaticamente se o
+agente necessário não está no PATH.
+
+Última execução completa: 8/8 OK em ~176s — commit `dfd59db`.
 
 ## Known issues
 
 - `acp_get_log` currently shows the command header repeated several times in the log file. This is a subprocess I/O detail that still needs cleanup.
 - `vibe` is invoked with `--max-turns` estimated from the task. Tasks that require a long `acp_raise_hand`/`acp_get_answer` loop may need a higher value.
 - `codex exec` não tem `--max-turns` nativo: o orçamento de turnos vai só no prompt como orientação textual.
-- `codex exec` pode pedir aprovação dependendo da configuração do ambiente. O bridge usa `-s workspace-write` e **não** usa `--dangerously-bypass-approvals-and-sandbox` automaticamente.
+- O sandbox do Codex no Windows (`-s workspace-write`) está quebrado no codex-cli 0.145 (`codex-windows-sandbox-setup.exe` não encontrado). O bridge usa `--dangerously-bypass-approvals-and-sandbox` como workaround; o worktree já isola o filesystem.
 - A flag `--no-alt-screen` foi removida no codex-cli 0.145 e não deve ser usada.
+- O subprocesso do agente é iniciado com `stdin=DEVNULL` para evitar que o `codex exec` tente ler input adicional do stdin.
