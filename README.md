@@ -13,6 +13,7 @@ Experimento de **Agent Communication Protocol (ACP)** para delegar tarefas de um
 - **Orquestração rica** — `acp_cancel`, `acp_pause`/`acp_resume`, `acp_redelegate`, `acp_delegate_parallel`, `acp_merge`.
 - **Observabilidade** — `acp_summary`, timestamps, duração e `cost_tier` por job.
 - **Reconciliação ao reiniciar** — jobs órfãos (PID morto) são marcados; histórico preservado.
+- **Testes automatizados** — 16 testes unitários + 8 testes de integração com agentes reais.
 
 ## Estrutura do projeto
 
@@ -28,10 +29,9 @@ acp_bridge/
   prompts.py         # build_prompt para subagentes
 acp_bridge.py        # shim que roda acp_bridge.server (compatibilidade)
 agents.toml          # definição declarativa dos agentes
-tests/
-  test_agents.py
-  test_worktree.py
-  test_sessions.py
+tests/               # testes unitários (agents, sessions, worktree)
+it/                  # testes de integração (agentes reais via subprocess)
+AUTO_REVIEW_TODOBOARD.md  # checklist de revisão com resultados dos testes
 ```
 
 ## Ferramentas do MCP
@@ -139,9 +139,33 @@ O bridge é um **coordenador multiagente compartilhado**: Devin/Core, Vibe e Cod
 
 ## Testes
 
+### Unitários (rápidos, sem agentes)
+
 ```powershell
 uv run python -m unittest discover tests/ -v
 ```
+
+16 testes cobrindo `agents.toml` parsing, SessionStore SQLite (persistência, via dupla, reconciliação) e worktree (create/remove/commit/merge).
+
+### Integração (sobem bridge + disparam agentes reais)
+
+```powershell
+uv run python -m unittest discover -s it -t . -v
+```
+
+8 testes que sobem o bridge como subprocess em porta livre e validam end-to-end com Vibe e Codex reais:
+
+| Teste | O que valida |
+|-------|-------------|
+| `test_vibe_simple` | Delegação simples → arquivo criado → `acp_done` |
+| `test_vibe_raise_hand` | Via dupla `raise_hand`/`answer` (com retry por flakiness) |
+| `test_codex_simple` | Delegação simples → arquivo criado → `acp_done` |
+| `test_codex_raise_hand` | Via dupla `raise_hand`/`answer` |
+| `test_cancel_and_crash` | `acp_cancel` + kill PID → reconciliação via exit code |
+| `test_parallel` | `acp_delegate_parallel` com 2 jobs concorrentes |
+| `test_merge` | `acp_merge` integrando branch do job em `main` |
+
+Testes pulam automaticamente se o agente necessário não está no PATH. Tempo total: ~3 min.
 
 ## Configuração de agentes
 
@@ -153,11 +177,22 @@ uv run python -m unittest discover tests/ -v
 - `{job_id}` — id do job
 
 ```toml
+[agents.vibe]
+role = "generalist_fast"
+cost = "cheap"
+exec = "vibe"
+args = ["-p", "{prompt}", "--workdir", "{worktree}", "--auto-approve", "--trust", "--max-turns", "{max_turns}", "--output", "text"]
+use_for = ["tarefas_rapidas", "setup", "boilerplate"]
+
 [agents.codex]
 role = "specialist_deep"
 cost = "expensive"
 exec = "codex"
-args = ["exec", "-C", "{worktree}", "-s", "workspace-write", "{prompt}"]
+# --dangerously-bypass-approvals-and-sandbox é necessário no Windows porque
+# codex-windows-sandbox-setup.exe não está disponível no codex-cli 0.145,
+# fazendo -s workspace-write falhar em toda operação de escrita. O worktree
+# já fornece isolamento de filesystem.
+args = ["exec", "-C", "{worktree}", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"]
 use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil"]
 limits = "use com moderacao por custo"
 ```
@@ -168,3 +203,12 @@ limits = "use com moderacao por custo"
 - O SQLite fica em `.worktrees/acp_bridge.sqlite3` (WAL mode).
 - O `acp_merge` faz `git add -A && git commit` no worktree antes do merge, pois os agentes não commitam.
 - `acp_status` reconcilia o exit code do processo: se o agente terminar sem chamar `acp_done`, o bridge marca `completed` (exit 0) ou `failed` (exit ≠ 0).
+- O subprocesso do agente é iniciado com `stdin=DEVNULL` para evitar que o `codex exec` tente ler input adicional do stdin.
+
+## Known issues
+
+- `acp_get_log` mostra o cabeçalho do comando repetido no log. Detalhe de I/O do subprocesso que ainda precisa de cleanup.
+- `vibe` é invocado com `--max-turns` estimado pela tarefa. Tarefas com loop `raise_hand`/`get_answer` longo podem precisar de mais turnos.
+- `codex exec` não tem `--max-turns` nativo: o orçamento de turnos vai só no prompt como orientação textual.
+- O sandbox do Codex no Windows (`-s workspace-write`) está quebrado no codex-cli 0.145 (`codex-windows-sandbox-setup.exe` não encontrado). O bridge usa `--dangerously-bypass-approvals-and-sandbox` como workaround; o worktree já isola o filesystem.
+- A flag `--no-alt-screen` foi removida no codex-cli 0.145 e não deve ser usada.
