@@ -36,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
     p_delegate = sub.add_parser("delegate", help="Delegate a task to an agent.")
     p_delegate.add_argument("agent", help="Agent name (e.g. vibe, codex).")
     p_delegate.add_argument("task", help="Task description.")
+    p_delegate.add_argument("--model", default=None, help="Model to use (auto-selects if omitted with --task-type).")
+    p_delegate.add_argument("--task-type", default=None, choices=["planning", "coding", "research", "debug", "simple"],
+                            help="Task type for auto model selection.")
+    p_delegate.add_argument("--complexity", default=None, choices=["low", "medium", "high"],
+                            help="Task complexity for auto model selection.")
     p_delegate.add_argument("--host", default="127.0.0.1")
     p_delegate.add_argument("--port", type=int, default=8000)
 
@@ -103,7 +108,12 @@ def main(argv: list[str] | None = None) -> int:
 def _build_tool_call(args: argparse.Namespace) -> tuple[str, dict] | None:
     """Map a CLI command to (tool_name, kwargs). Returns None if unknown."""
     mapping: dict[str, tuple[str, dict]] = {
-        "delegate": ("acp_delegate", {"agent": args.agent, "task": args.task}),
+        "delegate": ("acp_delegate", {
+            "agent": args.agent, "task": args.task,
+            "model": args.model,
+            "task_type": args.task_type,
+            "complexity": args.complexity,
+        }),
         "status": ("acp_status", {"job_id": args.job_id}),
         "jobs": ("acp_list_jobs", {}),
         "logs": ("acp_get_log", {"job_id": args.job_id, "lines": args.lines}),

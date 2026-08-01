@@ -86,7 +86,7 @@ codex mcp add acp_bridge --url http://127.0.0.1:8000/mcp
 ```powershell
 uv run acp serve                          # sobe o servidor MCP
 uv run acp discover [--force]             # descobre agentes, modelos, pricing e benchmarks
-uv run acp delegate <agent> <task>        # delega uma tarefa
+uv run acp delegate <agent> <task> [--model X] [--task-type planning] [--complexity high]  # delega com auto-seleção de modelo
 uv run acp status <job_id>                # status de um job
 uv run acp wait <job_id> [--timeout 120]  # bloqueia até terminar/raise_hand/timeout
 uv run acp cleanup [--older-than 60]      # remove worktrees/logs de jobs terminados
@@ -165,7 +165,7 @@ permitidos. O `acp_delegate(agent, task, model=...)` valida o modelo contra
 - `acp_list_agents` — profiles (Core, Vibe, Codex) com `available` flag, `model_default`, `models_supported`, `model_details` (pricing, capabilities, cost_benefit)
 - `acp_suggest_delegation(task)` — proposes a plan
 - `acp_estimate_turns(task)` — estima orçamento de turnos
-- `acp_delegate(agent, task, model=None)` — creates a git worktree and spawns the agent; `model` opcional valida contra `allowed_models` e discovered
+- `acp_delegate(agent, task, model=None, task_type=None, complexity=None)` — creates a git worktree and spawns the agent; `model` opcional valida contra `allowed_models` e discovered. Se `model` omitido mas `task_type`+`complexity` passados, o bridge auto-seleciona o melhor modelo (prefere free, matching por capability). Fallback automático em falha de tokens/limite.
 - `acp_status(job_id)` — job status, pending questions, PID, worktree, timestamps
 - `acp_wait(job_id, timeout=120, poll_interval=0.5, tail_lines=50)` — bloqueia até o job terminar, levantar a mão, ou timeout; retorna status + result + log tail (elimina sleep-polling)
 - `acp_list_jobs` — all jobs com `max_turns`, `duration_seconds`, `cost_tier`

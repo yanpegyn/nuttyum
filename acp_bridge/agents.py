@@ -161,6 +161,13 @@ def load_agents(
         if disc:
             _merge_discovered(agent, disc)
 
+        # Apply pricing override from agents.toml (e.g. Vibe is free)
+        pricing_override = cfg.get("pricing")
+        if pricing_override:
+            for model in agent.models.values():
+                model.pricing = dict(pricing_override)
+                model.pricing_source = "agents_toml_override"
+
         agents[name] = agent
     return agents
 

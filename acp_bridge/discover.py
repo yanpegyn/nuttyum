@@ -254,8 +254,15 @@ def discover_codex() -> AgentDiscovery:
     return d
 
 
-def discover_vibe(allowed_models: list[str] | None = None) -> AgentDiscovery:
-    """Discover Vibe — no listing; use allowed_models from toml or DEFAULT/unknown."""
+def discover_vibe(
+    allowed_models: list[str] | None = None,
+    pricing_override: dict[str, float] | None = None,
+) -> AgentDiscovery:
+    """Discover Vibe — no listing; use allowed_models from toml or DEFAULT/unknown.
+
+    ``pricing_override`` (from agents.toml [agents.vibe].pricing) is applied
+    to all Vibe models, since Vibe has no native pricing API.
+    """
     d = AgentDiscovery(available=shutil.which("vibe") is not None)
     if not d.available:
         return d
@@ -267,6 +274,12 @@ def discover_vibe(allowed_models: list[str] | None = None) -> AgentDiscovery:
     else:
         d.model_default = _DEFAULT_UNKNOWN
         d.models[_DEFAULT_UNKNOWN] = ModelInfo(slug=_DEFAULT_UNKNOWN, source="vibe")
+
+    # Apply pricing override (e.g. Vibe is free → pricing = 0)
+    if pricing_override:
+        for model in d.models.values():
+            model.pricing = dict(pricing_override)
+            model.pricing_source = "agents_toml_override"
 
     return d
 
@@ -611,7 +624,10 @@ def _apply_manual_benchmarks(
 _AGENT_DISCOVERERS = {
     "devin": lambda cfg: discover_devin(),
     "codex": lambda cfg: discover_codex(),
-    "vibe": lambda cfg: discover_vibe(cfg.get("allowed_models") or None),
+    "vibe": lambda cfg: discover_vibe(
+        cfg.get("allowed_models") or None,
+        pricing_override=cfg.get("pricing"),
+    ),
 }
 
 

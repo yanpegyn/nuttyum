@@ -9,6 +9,8 @@ exec = "vibe"
 args = ["-p", "{prompt}", "--workdir", "{worktree}", "--auto-approve", "--trust", "--max-turns", "{max_turns}", "--output", "text"]
 use_for = ["simples", "exploracao", "scaffolding", "refatoracoes_pequenas"]
 limits = "pode errar; exige orientacao"
+# Vibe is free (no per-token pricing). Override discovered pricing.
+pricing = { prompt_per_mt = 0.0, completion_per_mt = 0.0 }
 
 [agents.codex]
 role = "specialist_deep"

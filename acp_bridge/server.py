@@ -103,7 +103,8 @@ class Bridge:
 
     def _start_process(
         self, agent: str, task: str, job_id: str, worktree: Path, max_turns: int,
-        model: str | None = None,
+        model: str | None = None, task_type: str | None = None,
+        complexity: str | None = None,
     ) -> dict[str, Any]:
         a = self.agents.get(agent)
         if a is None:
@@ -113,8 +114,16 @@ class Bridge:
                 f"Agent executable '{a.exec}' not found on PATH. "
                 f"Install {agent} or fix agents.toml."
             )
-        # Validate model if specified
-        target_model = model or a.model_default
+        # Model selection: explicit > auto-select > agent default
+        if model:
+            target_model = model
+        elif task_type or complexity:
+            from .selector import select_model
+            target_model = select_model(a, task_type=task_type, complexity=complexity)
+            if not target_model:
+                target_model = a.model_default
+        else:
+            target_model = a.model_default
         if target_model and target_model != "DEFAULT/unknown":
             a.validate_model(target_model)
             # Lazy refresh: if this model's cache is stale (>1 day), refresh
@@ -185,11 +194,17 @@ class Bridge:
             "model": target_model or "default",
         }
 
-    async def delegate(self, agent: str, task: str, model: str | None = None) -> dict[str, Any]:
+    async def delegate(
+        self, agent: str, task: str, model: str | None = None,
+        task_type: str | None = None, complexity: str | None = None,
+    ) -> dict[str, Any]:
         job_id = f"acp-{uuid.uuid4().hex[:8]}"
         max_turns = _estimate_max_turns(task)
         worktree = await asyncio.to_thread(wt.create_worktree, self.root, self.worktrees_dir, job_id)
-        return self._start_process(agent, task, job_id, worktree, max_turns, model=model)
+        return self._start_process(
+            agent, task, job_id, worktree, max_turns,
+            model=model, task_type=task_type, complexity=complexity,
+        )
 
     def _refresh_process_status(self, job_id: str) -> None:
         p = self.processes.get(job_id)
@@ -206,6 +221,78 @@ class Bridge:
             self.store.update_status(job_id, "completed", finished_at=_now())
         else:
             self.store.update_status(job_id, "failed", finished_at=_now())
+            # Check for token/limit errors and auto-fallback
+            self._try_fallback(job_id, job)
+
+    def _try_fallback(self, job_id: str, job: dict) -> None:
+        """Check if a failed job hit a token/limit error and auto-retry with fallback."""
+        log_path = Path(job["log_file"])
+        if not log_path.exists():
+            return
+        try:
+            tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:].lower()
+        except OSError:
+            return
+        # Detect token/rate limit errors
+        limit_signals = [
+            "rate limit", "rate_limit", "quota exceeded", "token limit",
+            "context length", "maximum context", "too many tokens",
+            "429", "resource_exhausted", "billing", "insufficient_quota",
+            "credit", "payment required",
+        ]
+        if not any(sig in tail for sig in limit_signals):
+            return
+        # Find a fallback model
+        agent_name = job["agent"]
+        a = self.agents.get(agent_name)
+        if a is None:
+            return
+        from .selector import select_fallback_model
+        failed_model = job.get("model", "")
+        fallback = select_fallback_model(a, failed_model)
+        if not fallback or fallback == failed_model:
+            return
+        # Try fallback on a different agent if the same agent has no alternative
+        fallback_agent = agent_name
+        if fallback is None:
+            # Try other agents — prefer free ones (e.g. vibe)
+            for other_name, other_a in self.agents.items():
+                if other_name == agent_name or not other_a.is_available():
+                    continue
+                fb = select_fallback_model(other_a, "")
+                if fb:
+                    fallback = fb
+                    fallback_agent = other_name
+                    break
+        if not fallback:
+            return
+        # Re-delegate with the fallback model (new job_id)
+        print(
+            f"[fallback] Job {job_id} hit token/limit error. "
+            f"Retrying with {fallback_agent}/{fallback}",
+            file=sys.stderr,
+        )
+        import asyncio
+        try:
+            loop = asyncio.get_event_loop()
+            loop.create_task(self._fallback_redelegate(
+                fallback_agent, job["task"], fallback, job_id,
+            ))
+        except RuntimeError:
+            pass  # No event loop — skip auto-fallback
+
+    async def _fallback_redelegate(
+        self, agent: str, task: str, model: str, original_job_id: str,
+    ) -> None:
+        """Re-delegate a failed task with a fallback model."""
+        result = await self.delegate(agent, task, model=model)
+        # Mark original job with fallback info in the result field
+        self.store.set_result(
+            original_job_id,
+            f"[FALLBACK] Token/limit error. Retried as {result.get('job_id', '?')} "
+            f"with {agent}/{model}",
+            status="failed",
+        )
 
 
 def create_bridge(
@@ -396,15 +483,29 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         )
 
     @mcp.tool()
-    async def acp_delegate(agent: str, task: str, model: str | None = None) -> str:
+    async def acp_delegate(
+        agent: str, task: str, model: str | None = None,
+        task_type: str | None = None, complexity: str | None = None,
+    ) -> str:
         """Delegate a task to an ACP agent. Returns job_id immediately.
 
         Optionally specify a model (LLM) to use for this job. Must be in the
         agent's allowed_models (if defined) and discovered (run `acp discover`).
-        If omitted, uses the agent's default model.
+
+        If ``model`` is omitted, pass ``task_type`` and ``complexity`` to let
+        the bridge auto-select the best model:
+        - task_type: "planning", "coding", "research", "debug", "simple"
+        - complexity: "low", "medium", "high"
+
+        Auto-selection prefers free models, then best cost/benefit for the
+        task's capability requirements. If neither model nor task_type/complexity
+        is given, falls back to the agent's default model.
         """
         try:
-            return _ok(await bridge.delegate(agent, task, model=model))
+            return _ok(await bridge.delegate(
+                agent, task, model=model,
+                task_type=task_type, complexity=complexity,
+            ))
         except (ValueError, RuntimeError) as exc:
             return _err(str(exc))
 
