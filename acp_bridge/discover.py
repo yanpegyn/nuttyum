@@ -163,7 +163,7 @@ def discover_devin() -> AgentDiscovery:
 #   glm-5-2                 GLM-5.2 High  [200K context, Free]
 #   swe-1-7-lightning       SWE-1.7 Lightning  [202752 context, $2.5 / MTok In · $12.5 / MTok Out, beta]
 _DEVIN_MODEL_RE = re.compile(
-    r"^\s{2,}(\S+)\s+(\S[^\[]*?)\s+\[([^\]]+)\]"
+    r"^\s{2,}(\S+)\s+([^\[\s]+(?:\s[^\[\s]+)*)\s+\[([^\]]+)\]"
 )
 
 
