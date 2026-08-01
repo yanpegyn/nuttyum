@@ -1,4 +1,4 @@
-"""Entry point for ``python -m acp_bridge``."""
+"""Entry point for ``python -m nuttyum``."""
 
 from .cli import main
 

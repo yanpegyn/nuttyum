@@ -14,10 +14,10 @@ class TestCodexRaiseHand(IntegrationTestCase):
         result = await self.delegate(
             "codex",
             "You must ask the Core agent what filename to use before creating any file. "
-            "Call acp_raise_hand with job_id and the question: what filename should I create? "
-            "Then poll acp_get_answer until you get the answer. "
+            "Call nuttyum_raise_hand with job_id and the question: what filename should I create? "
+            "Then poll nuttyum_get_answer until you get the answer. "
             "Then create that file with the content codex-handshake. "
-            "Then call acp_done.",
+            "Then call nuttyum_done.",
         )
         job_id = result["job_id"]
 
@@ -28,7 +28,7 @@ class TestCodexRaiseHand(IntegrationTestCase):
 
         final = await self.wait_done(job_id, timeout=120)
         self.assertEqual(final["status"], "completed")
-        self.assertIsNotNone(final["result"], "Codex did not call acp_done")
+        self.assertIsNotNone(final["result"], "Codex did not call nuttyum_done")
 
         marker = Path(final["worktree"]) / "it_codex_handshake.txt"
         self.assertTrue(marker.exists(), f"file not created: {marker}")

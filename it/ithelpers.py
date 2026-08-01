@@ -1,6 +1,6 @@
 """Shared fixtures and helpers for integration tests.
 
-Starts the ACP Bridge as a subprocess on a free port, provides a FastMCP
+Starts the Nuttyum as a subprocess on a free port, provides a FastMCP
 client to each test, and tears everything down cleanly.
 """
 
@@ -25,7 +25,7 @@ if str(_IT_DIR) not in sys.path:
 from fastmcp import Client
 
 ROOT = _IT_DIR.parent
-BRIDGE_SCRIPT = ROOT / "acp_bridge.py"
+BRIDGE_SCRIPT = ROOT / "nuttyum.py"
 
 
 def _free_port() -> int:
@@ -60,7 +60,7 @@ class BridgeFixture:
         env["PYTHONUNBUFFERED"] = "1"
         self._proc = subprocess.Popen(
             [
-                sys.executable, "-m", "acp_bridge",
+                sys.executable, "-m", "nuttyum",
                 "serve", "--port", str(self.port),
             ],
             cwd=ROOT,
@@ -114,13 +114,13 @@ async def wait_for_status(
     timeout: float = 120.0,
     interval: float = 3.0,
 ) -> dict[str, Any]:
-    """Poll acp_status until status matches target or timeout."""
+    """Poll nuttyum_status until status matches target or timeout."""
     if isinstance(target, str):
         target = {target}
     deadline = time.time() + timeout
     last: dict[str, Any] = {}
     while time.time() < deadline:
-        last = await call_tool(client, "acp_status", {"job_id": job_id})
+        last = await call_tool(client, "nuttyum_status", {"job_id": job_id})
         status = last.get("status", "")
         if status in target:
             return last
@@ -136,10 +136,10 @@ async def wait_for_pending_question(
     timeout: float = 60.0,
     interval: float = 3.0,
 ) -> str:
-    """Poll acp_status until pending_question is non-null."""
+    """Poll nuttyum_status until pending_question is non-null."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        status = await call_tool(client, "acp_status", {"job_id": job_id})
+        status = await call_tool(client, "nuttyum_status", {"job_id": job_id})
         q = status.get("pending_question")
         if q:
             return q
@@ -166,7 +166,7 @@ class IntegrationTestCase(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # Check required agents are on PATH
-        from acp_bridge.agents import load_agents
+        from nuttyum.agents import load_agents
         agents = load_agents(ROOT / "agents.toml")
         for name in cls.require_agents:
             if not agents[name].is_available():
@@ -192,13 +192,13 @@ class IntegrationTestCase(unittest.IsolatedAsyncioTestCase):
         return self.client_ctx
 
     async def delegate(self, agent: str, task: str) -> dict[str, Any]:
-        return await call_tool(self.client, "acp_delegate", {"agent": agent, "task": task})
+        return await call_tool(self.client, "nuttyum_delegate", {"agent": agent, "task": task})
 
     async def status(self, job_id: str) -> dict[str, Any]:
-        return await call_tool(self.client, "acp_status", {"job_id": job_id})
+        return await call_tool(self.client, "nuttyum_status", {"job_id": job_id})
 
     async def answer(self, job_id: str, text: str) -> dict[str, Any]:
-        return await call_tool(self.client, "acp_answer", {"job_id": job_id, "answer": text})
+        return await call_tool(self.client, "nuttyum_answer", {"job_id": job_id, "answer": text})
 
     async def wait_done(self, job_id: str, timeout: float = 120.0) -> dict[str, Any]:
         return await wait_for_status(self.client, job_id, {"completed", "failed", "cancelled"}, timeout)

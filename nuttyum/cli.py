@@ -1,4 +1,4 @@
-"""CLI entry point for the ACP Bridge (``acp`` command)."""
+"""CLI entry point for the Nuttyum (``nuttyum`` command)."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ def _print_json(text: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="acp",
-        description="ACP Bridge — delegate tasks to Vibe/Codex via a local MCP server.",
+        prog="nuttyum",
+        description="Nuttyum — delegate tasks to Vibe/Codex via a local MCP server.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -108,22 +108,22 @@ def main(argv: list[str] | None = None) -> int:
 def _build_tool_call(args: argparse.Namespace) -> tuple[str, dict] | None:
     """Map a CLI command to (tool_name, kwargs). Returns None if unknown."""
     mapping: dict[str, tuple[str, dict]] = {
-        "delegate": ("acp_delegate", {
+        "delegate": ("nuttyum_delegate", {
             "agent": args.agent, "task": args.task,
             "model": args.model,
             "task_type": args.task_type,
             "complexity": args.complexity,
         }),
-        "status": ("acp_status", {"job_id": args.job_id}),
-        "jobs": ("acp_list_jobs", {}),
-        "logs": ("acp_get_log", {"job_id": args.job_id, "lines": args.lines}),
-        "wait": ("acp_wait", {
+        "status": ("nuttyum_status", {"job_id": args.job_id}),
+        "jobs": ("nuttyum_list_jobs", {}),
+        "logs": ("nuttyum_get_log", {"job_id": args.job_id, "lines": args.lines}),
+        "wait": ("nuttyum_wait", {
             "job_id": args.job_id,
             "max_wait_seconds": args.timeout,
             "poll_interval": args.poll_interval,
             "tail_lines": args.tail_lines,
         }),
-        "cleanup": ("acp_cleanup", {"older_than_seconds": args.older_than}),
+        "cleanup": ("nuttyum_cleanup", {"older_than_seconds": args.older_than}),
     }
     return mapping.get(args.command)
 
@@ -139,7 +139,7 @@ def _print_result(result) -> None:
 
 
 def _run_discover(args: argparse.Namespace) -> None:
-    """Run ``acp discover`` — local, no server needed."""
+    """Run ``nuttyum discover`` — local, no server needed."""
     from pathlib import Path
 
     from .discover import is_cache_valid, run_discover, run_verify
@@ -165,7 +165,7 @@ def _run_discover(args: argparse.Namespace) -> None:
 
 
 def _remote_command(args: argparse.Namespace) -> int:
-    # Import lazily so `acp serve` doesn't require the client dependency path.
+    # Import lazily so `nuttyum serve` doesn't require the client dependency path.
     try:
         from fastmcp import Client
     except ImportError as exc:

@@ -1,5 +1,5 @@
-# ACP Bridge — declarative agent definitions
-# Loaded by acp_bridge.agents with tomllib (stdlib).
+# Nuttyum — declarative agent definitions
+# Loaded by nuttyum.agents with tomllib (stdlib).
 # Placeholders interpolated in `args`: {prompt}, {worktree}, {max_turns}, {job_id}
 
 [agents.vibe]
@@ -42,7 +42,7 @@ limits = "use com moderacao por custo"
 # Capabilities for models without OpenRouter matches (e.g. Cognition proprietary).
 # Scale: 1-5 (same as OpenRouter). Source: Cognition coding benchmark results.
 # FrontierCode → code_quality, Terminal-Bench → tool_use, SWE-Bench → reasoning.
-# Used as fallback by `acp discover` when OpenRouter has no match.
+# Used as fallback by `nuttyum discover` when OpenRouter has no match.
 
 [benchmarks.swe-1-7]
 capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }

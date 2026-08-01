@@ -1,6 +1,6 @@
-"""ACP Bridge MCP server.
+"""Nuttyum MCP server.
 
-A single FastMCP server exposing tools for the Core (Devin) and the ACP
+A single FastMCP server exposing tools for the Core (Devin) and the CLI agents
 subagents (Vibe, Codex). State is persisted in SQLite; live subprocesses are
 kept in memory.
 """
@@ -198,7 +198,7 @@ class Bridge:
         self, agent: str, task: str, model: str | None = None,
         task_type: str | None = None, complexity: str | None = None,
     ) -> dict[str, Any]:
-        job_id = f"acp-{uuid.uuid4().hex[:8]}"
+        job_id = f"nuttyum-{uuid.uuid4().hex[:8]}"
         max_turns = _estimate_max_turns(task)
         worktree = await asyncio.to_thread(wt.create_worktree, self.root, self.worktrees_dir, job_id)
         return self._start_process(
@@ -216,7 +216,7 @@ class Bridge:
         job = self.store.get_job(job_id)
         if job is None or job["status"] in {"completed", "failed", "cancelled", "unknown"}:
             return
-        # Process exited without acp_done: reconcile from exit code.
+        # Process exited without nuttyum_done: reconcile from exit code.
         if rc == 0:
             self.store.update_status(job_id, "completed", finished_at=_now())
         else:
@@ -304,7 +304,7 @@ def create_bridge(
     root = root or Path(__file__).resolve().parent.parent
     worktrees_dir = worktrees_dir or (root / ".worktrees")
     worktrees_dir.mkdir(exist_ok=True)
-    db_path = db_path or (worktrees_dir / "acp_bridge.sqlite3")
+    db_path = db_path or (worktrees_dir / "nuttyum.sqlite3")
     agents_path = agents_path or default_agents_path(root)
 
     # Auto-verify: check which models still exist in each CLI before loading.
@@ -315,16 +315,16 @@ def create_bridge(
         try:
             from .discover import run_verify
             import sys
-            print("[acp] Verifying model cache...", file=sys.stderr)
+            print("[nuttyum] Verifying model cache...", file=sys.stderr)
             run_verify(agents_path, discovered_path)
         except Exception as exc:
-            print(f"[acp] Verify skipped: {exc}", file=sys.stderr)
+            print(f"[nuttyum] Verify skipped: {exc}", file=sys.stderr)
 
     bridge = Bridge(root, worktrees_dir, db_path, agents_path)
     wt.ensure_initial_commit(root)
     bridge.reconcile()
 
-    mcp = FastMCP("ACP Bridge")
+    mcp = FastMCP("Nuttyum")
     _register_tools(mcp, bridge)
     return mcp, bridge
 
@@ -408,7 +408,7 @@ async def _poll_until_settled(
 
 
 def _build_wait_result(job_id: str, job: dict, timed_out: bool, tail_lines: int) -> str:
-    """Build the JSON result for acp_wait from the final job state."""
+    """Build the JSON result for nuttyum_wait from the final job state."""
     status = job["status"]
     if status in _TERMINAL_STATES:
         reason = "terminal"
@@ -462,8 +462,8 @@ def _list_all_jobs(bridge: Bridge) -> str:
 
 def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
-    def acp_list_agents() -> str:
-        """List available ACP agents and their profiles.
+    def nuttyum_list_agents() -> str:
+        """List available agents and their profiles.
 
         Returns role, cost, availability, supported models, model details
         (pricing, capabilities, cost_benefit), and limits for each agent.
@@ -471,30 +471,30 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok(bridge.agent_profiles())
 
     @mcp.tool()
-    def acp_suggest_delegation(task: str) -> str:
+    def nuttyum_suggest_delegation(task: str) -> str:
         """Suggest a delegation plan for a high-level task."""
         return _ok({"plan": _suggest_delegation_plan(task)})
 
     @mcp.tool()
-    def acp_estimate_turns(task: str) -> str:
+    def nuttyum_estimate_turns(task: str) -> str:
         """Estimate the recommended number of turns for a task before delegating."""
         return _ok(
             {
                 "task": task,
                 "estimated_max_turns": _estimate_max_turns(task),
-                "note": "This is a flexible budget. The ACP agent will be informed of the limit.",
+                "note": "This is a flexible budget. The agent will be informed of the limit.",
             }
         )
 
     @mcp.tool()
-    async def acp_delegate(
+    async def nuttyum_delegate(
         agent: str, task: str, model: str | None = None,
         task_type: str | None = None, complexity: str | None = None,
     ) -> str:
-        """Delegate a task to an ACP agent. Returns job_id immediately.
+        """Delegate a task to an agent. Returns job_id immediately.
 
         Optionally specify a model (LLM) to use for this job. Must be in the
-        agent's allowed_models (if defined) and discovered (run `acp discover`).
+        agent's allowed_models (if defined) and discovered (run `nuttyum discover`).
 
         If ``model`` is omitted, pass ``task_type`` and ``complexity`` to let
         the bridge auto-select the best model:
@@ -514,8 +514,8 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
             return _err(str(exc))
 
     @mcp.tool()
-    def acp_status(job_id: str) -> str:
-        """Check the status of an ACP job.
+    def nuttyum_status(job_id: str) -> str:
+        """Check the status of a Nuttyum job.
 
         Returns: status, pending_question, answer_ready, worktree, pid,
         log_file, max_turns, cost_tier, timestamps, and result (if finished).
@@ -544,7 +544,7 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         )
 
     @mcp.tool()
-    async def acp_wait(
+    async def nuttyum_wait(
         job_id: str,
         max_wait_seconds: int = 120,
         poll_interval: float = 0.5,
@@ -554,7 +554,7 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
 
         Returns the final status, result, and the last ``tail_lines`` of the log.
         If the agent raised its hand, ``status`` will be ``waiting_for_answer`` —
-        call ``acp_answer`` then ``acp_wait`` again to continue waiting.
+        call ``nuttyum_answer`` then ``nuttyum_wait`` again to continue waiting.
         This eliminates the need for sleep-polling from the Core side.
         """
         job, err = _job_or_err(bridge, job_id)
@@ -575,8 +575,8 @@ def _register_query_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _build_wait_result(job_id, job, timed_out, tail_lines)
 
     @mcp.tool()
-    def acp_list_jobs() -> str:
-        """List all ACP jobs and their status.
+    def nuttyum_list_jobs() -> str:
+        """List all Nuttyum jobs and their status.
 
         Includes status, agent, max_turns, duration, cost_tier, and
         pending_question for each job.
@@ -598,8 +598,8 @@ def _compute_duration(created: str | None, finished: str | None) -> float | None
 
 def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
-    def acp_raise_hand(job_id: str, question: str) -> str:
-        """Called by an ACP agent to ask the Core for help.
+    def nuttyum_raise_hand(job_id: str, question: str) -> str:
+        """Called by an agent to ask the Core for help.
 
         ``question`` should be specific: describe what was tried, what failed,
         and what decision or information is needed from the Core.
@@ -610,10 +610,10 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "status": "question raised", "question": question})
 
     @mcp.tool()
-    def acp_answer(job_id: str, answer: str) -> str:
+    def nuttyum_answer(job_id: str, answer: str) -> str:
         """Called by the Core to answer a raised hand.
 
-        After answering, the Core should call ``acp_wait`` again so the
+        After answering, the Core should call ``nuttyum_wait`` again so the
         subagent can continue working.
         """
         if bridge.store.get_job(job_id) is None:
@@ -622,8 +622,8 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "status": "answer delivered"})
 
     @mcp.tool()
-    def acp_get_answer(job_id: str) -> str:
-        """Called by an ACP agent to read the Core's answer (one-shot).
+    def nuttyum_get_answer(job_id: str) -> str:
+        """Called by an agent to read the Core's answer (one-shot).
 
         Returns an empty string if the Core has not answered yet. In that case,
         the agent should wait a few seconds and call again.
@@ -631,8 +631,8 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok(bridge.store.get_answer(job_id))
 
     @mcp.tool()
-    def acp_done(job_id: str, result: str) -> str:
-        """Called by an ACP agent to finish a task.
+    def nuttyum_done(job_id: str, result: str) -> str:
+        """Called by an agent to finish a task.
 
         ``result`` should be a structured summary: what was done, which files
         were changed, any tests that were run, and the final state.
@@ -643,7 +643,7 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "status": "completed", "result": result})
 
     @mcp.tool()
-    def acp_get_log(job_id: str, lines: int = 50) -> str:
+    def nuttyum_get_log(job_id: str, lines: int = 50) -> str:
         """Return the last N lines of an agent's stdout/stderr log.
 
         Useful for diagnosing failures or inspecting progress. The log includes
@@ -655,7 +655,7 @@ def _register_handoff_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "log": _read_log_tail(job["log_file"], lines)})
 
     @mcp.tool()
-    def acp_terminal_command(job_id: str) -> str:
+    def nuttyum_terminal_command(job_id: str) -> str:
         """Return a command to tail the agent's log in a local terminal.
 
         Provides both PowerShell and bash equivalents, plus the worktree path,
@@ -696,7 +696,7 @@ async def _delegate_parallel(bridge: Bridge, tasks: str) -> str:
 
 def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
-    def acp_cancel(job_id: str, remove_worktree: bool = False) -> str:
+    def nuttyum_cancel(job_id: str, remove_worktree: bool = False) -> str:
         """Cancel a running job: terminate the process and mark cancelled."""
         job, err = _job_or_err(bridge, job_id)
         if err:
@@ -708,7 +708,7 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "status": "cancelled", "notes": msgs})
 
     @mcp.tool()
-    def acp_pause(job_id: str) -> str:
+    def nuttyum_pause(job_id: str) -> str:
         """Soft-pause a job: mark status as paused. The process keeps running."""
         if bridge.store.get_job(job_id) is None:
             return _err(_JOB_NOT_FOUND)
@@ -716,7 +716,7 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "status": "paused", "note": "soft pause (status only)"})
 
     @mcp.tool()
-    def acp_resume(job_id: str) -> str:
+    def nuttyum_resume(job_id: str) -> str:
         """Resume a soft-paused job back to running."""
         job, err = _job_or_err(bridge, job_id)
         if err:
@@ -727,7 +727,7 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return _ok({"job_id": job_id, "status": "running"})
 
     @mcp.tool()
-    async def acp_redelegate(job_id: str, new_task: str) -> str:
+    async def nuttyum_redelegate(job_id: str, new_task: str) -> str:
         """Create a new job that continues from the previous job's branch.
 
         The new worktree is based on the old job's branch, so the new agent
@@ -736,13 +736,13 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         old, err = _job_or_err(bridge, job_id)
         if err:
             return err
-        new_id = f"acp-{uuid.uuid4().hex[:8]}"
+        new_id = f"nuttyum-{uuid.uuid4().hex[:8]}"
         max_turns = _estimate_max_turns(new_task)
         new_worktree = await _create_inherited_worktree(bridge, job_id, new_id)
         return _ok(bridge._start_process(old["agent"], new_task, new_id, new_worktree, max_turns))
 
     @mcp.tool()
-    async def acp_delegate_parallel(tasks: str) -> str:
+    async def nuttyum_delegate_parallel(tasks: str) -> str:
         """Delegate multiple tasks concurrently.
 
         ``tasks`` is a JSON array of ``{"agent": ..., "task": ...}`` objects.
@@ -751,7 +751,7 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         return await _delegate_parallel(bridge, tasks)
 
     @mcp.tool()
-    def acp_merge(job_id: str, target_branch: str = "main") -> str:
+    def nuttyum_merge(job_id: str, target_branch: str = "main") -> str:
         """Merge the job's branch into target_branch (default main).
 
         The worktree is snapshotted (committed) before the merge. Use this
@@ -761,7 +761,7 @@ def _register_orchestration_tools(mcp: FastMCP, bridge: Bridge) -> None:
         if err:
             return err
         # Commit pending changes in the worktree first.
-        wt.commit_worktree(Path(job["worktree"]), message=f"ACP job {job_id} snapshot")
+        wt.commit_worktree(Path(job["worktree"]), message=f"Nuttyum job {job_id} snapshot")
         return _ok(wt.merge_branch(bridge.root, job_id, target_branch))
 
 
@@ -788,8 +788,8 @@ def _terminate_process(bridge: Bridge, job_id: str) -> list[str]:
 
 async def _create_inherited_worktree(bridge: Bridge, old_job_id: str, new_id: str) -> Path:
     """Create a worktree based on the old job's branch, falling back to base."""
-    old_branch = f"acp/{old_job_id}"
-    new_branch = f"acp/{new_id}"
+    old_branch = f"nuttyum/{old_job_id}"
+    new_branch = f"nuttyum/{new_id}"
     new_worktree = bridge.worktrees_dir / new_id
     if new_worktree.exists():
         import shutil
@@ -862,24 +862,24 @@ def _cleanup_terminated_worktrees(bridge: Bridge, older_than_seconds: float = 0)
 
 def _register_observability_tools(mcp: FastMCP, bridge: Bridge) -> None:
     @mcp.tool()
-    def acp_summary() -> str:
+    def nuttyum_summary() -> str:
         """Return a summary of jobs by agent: counts, success rate, avg duration."""
         return _ok(bridge.store.summary())
 
     @mcp.tool()
-    def acp_cleanup(older_than_seconds: int = 0) -> str:
+    def nuttyum_cleanup(older_than_seconds: int = 0) -> str:
         """Remove worktrees and logs for terminated jobs (completed/failed/cancelled).
 
         ``older_than_seconds`` (default 0 = immediate) delays cleanup so the
         Core can read the result/log before the worktree is nuked.
         Running jobs are never touched. The SQLite record is preserved for
-        ``acp_list_jobs`` and ``acp_summary``.
+        ``nuttyum_list_jobs`` and ``nuttyum_summary``.
         """
         return _ok(_cleanup_terminated_worktrees(bridge, older_than_seconds))
 
 
 def run(host: str = "127.0.0.1", port: int = 8000) -> None:
-    """Start the ACP Bridge MCP server over Streamable HTTP."""
+    """Start the Nuttyum MCP server over Streamable HTTP."""
     mcp, bridge = create_bridge()
     # Auto-cleanup: remove worktrees from terminated jobs of previous sessions.
     # Anything older than 60s is safe — the Core already read the result.

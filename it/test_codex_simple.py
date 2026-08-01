@@ -14,7 +14,7 @@ class TestCodexSimple(IntegrationTestCase):
         result = await self.delegate(
             "codex",
             "Create a file called it_codex_simple.txt in the worktree with the text "
-            "codex-integration-ok. Then call acp_done with a summary.",
+            "codex-integration-ok. Then call nuttyum_done with a summary.",
         )
         job_id = result["job_id"]
         self.assertEqual(result["status"], "running")
@@ -22,7 +22,7 @@ class TestCodexSimple(IntegrationTestCase):
 
         final = await self.wait_done(job_id, timeout=120)
         self.assertEqual(final["status"], "completed")
-        self.assertIsNotNone(final["result"], "Codex did not call acp_done")
+        self.assertIsNotNone(final["result"], "Codex did not call nuttyum_done")
 
         marker = Path(final["worktree"]) / "it_codex_simple.txt"
         self.assertTrue(marker.exists(), f"file not created: {marker}")

@@ -1,13 +1,13 @@
 ---
 name: run-integration-tests
-description: Run the ACP Bridge integration test suite (it/) that spins up the bridge and delegates real tasks to Vibe and Codex.
+description: Run the Nuttyum integration test suite (it/) that spins up the bridge and delegates real tasks to Vibe and Codex.
 ---
 
 # Run Integration Tests
 
 ## When to use
 
-- After changes to `acp_bridge/server.py`, `agents.toml`, `sessions.py`, `worktree.py`, or `prompts.py`
+- After changes to `nuttyum/server.py`, `agents.toml`, `sessions.py`, `worktree.py`, or `prompts.py`
 - Before committing a feature that touches delegation, raise_hand/answer, cancel, merge, or parallel
 - To verify the bridge still works end-to-end with real agents
 
@@ -58,20 +58,20 @@ uv run python -m unittest discover tests/ -v
 
 | Test | Validates |
 |------|-----------|
-| `test_vibe_simple` | Delegate → file created → `acp_done` called |
+| `test_vibe_simple` | Delegate → file created → `nuttyum_done` called |
 | `test_vibe_raise_hand` | `raise_hand` → `answer` → `get_answer` → file created |
-| `test_codex_simple` | Delegate → file created → `acp_done` called |
+| `test_codex_simple` | Delegate → file created → `nuttyum_done` called |
 | `test_codex_raise_hand` | `raise_hand` → `answer` → `get_answer` → file created |
-| `test_cancel_and_crash` | `acp_cancel` marks cancelled; killed PID reconciled as failed |
-| `test_parallel` | `acp_delegate_parallel` with 2 concurrent jobs |
-| `test_merge` | `acp_merge` integrates worktree branch into `main` |
+| `test_cancel_and_crash` | `nuttyum_cancel` marks cancelled; killed PID reconciled as failed |
+| `test_parallel` | `nuttyum_delegate_parallel` with 2 concurrent jobs |
+| `test_merge` | `nuttyum_merge` integrates worktree branch into `main` |
 
 ## How the harness works
 
 - `it/ithelpers.py` → `BridgeFixture` starts the bridge as a subprocess on a **free port** (not 8000), so it doesn't conflict with a dev bridge.
 - `IntegrationTestCase` (async) creates a `FastMCP Client` per test, connects to the test bridge.
 - `require_agents` on each test class checks `agents.toml` + PATH and skips if missing.
-- Tests poll `acp_status` with timeout (120s for completion, 60-90s for raise_hand).
+- Tests poll `nuttyum_status` with timeout (120s for completion, 60-90s for raise_hand).
 
 ## Common pitfalls
 

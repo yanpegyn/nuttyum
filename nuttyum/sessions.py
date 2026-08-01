@@ -42,7 +42,7 @@ def _now() -> str:
 
 
 class SessionStore:
-    """SQLite-backed registry of ACP jobs.
+    """SQLite-backed registry of Nuttyum jobs.
 
     The store keeps every job's state on disk so the bridge can be restarted
     without losing history. Live ``subprocess.Popen`` objects are kept in

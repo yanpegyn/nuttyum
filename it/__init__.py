@@ -1,4 +1,4 @@
-"""Integration tests for the ACP Bridge.
+"""Integration tests for the Nuttyum.
 
 Run with:
     uv run python -m unittest discover -s it -t . -v

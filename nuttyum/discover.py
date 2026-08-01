@@ -1,6 +1,6 @@
 """Auto-discovery of installed agents, their models, pricing and benchmarks.
 
-Run with ``uv run acp discover``. Produces ``agents.discovered.toml`` (cached
+Run with ``uv run nuttyum discover``. Produces ``agents.discovered.toml`` (cached
 per day) that ``load_agents`` merges with the human-authored ``agents.toml``
 at startup.
 
@@ -124,7 +124,7 @@ def _list_devin_models(env: dict[str, str]) -> tuple[dict[str, ModelInfo], dict[
             "models_error": result.stderr.strip()[:200],
             "models_hint": (
                 "Devin CLI needs interactive context. Run: "
-                "uv run acp delegate devin 'Run devin models list and save to MODELS.txt', "
+                "uv run nuttyum delegate devin 'Run devin models list and save to MODELS.txt', "
                 "then copy the output to agents.toml allowed_models."
             ),
         }
@@ -441,7 +441,7 @@ def write_discovered_toml(
 ) -> None:
     """Write agents.discovered.toml."""
     lines: list[str] = [
-        "# AUTO-GERADO por `uv run acp discover` — NAO EDITAR",
+        "# AUTO-GERADO por `uv run nuttyum discover` — NAO EDITAR",
         f"# Cache valido para: {date.today().isoformat()}",
         f'discovered_at = "{datetime.now(timezone.utc).isoformat()}"',
         "",
@@ -767,7 +767,7 @@ def run_verify(
 
     cached = load_discovered(output_path)
     if not cached:
-        print("No cache found. Run `acp discover --force` first.", file=sys.stderr)
+        print("No cache found. Run `nuttyum discover --force` first.", file=sys.stderr)
         return {}
 
     print("Verify: checking model lists (no pricing/benchmark refresh)...",
@@ -797,7 +797,7 @@ def lazy_refresh_model(
     model_slug: str,
     max_age_days: float = 1.0,
 ) -> ModelInfo | None:
-    """Refresh a model's cache if stale. Used before acp_delegate.
+    """Refresh a model's cache if stale. Used before nuttyum_delegate.
 
     The OpenRouter API returns all models in a single GET, so when we fetch
     to refresh one model, we update ALL stale models in the cache at once.

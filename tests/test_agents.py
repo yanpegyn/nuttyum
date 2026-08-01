@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from acp_bridge.agents import AgentDef, load_agents
+from nuttyum.agents import AgentDef, load_agents
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENTS_TOML = ROOT / "agents.toml"
@@ -22,7 +22,7 @@ class TestAgents(unittest.TestCase):
     def test_vibe_command_interpolation(self) -> None:
         a = self.agents["vibe"]
         cmd = a.build_command(
-            prompt="hello", worktree="/tmp/wt", max_turns=10, job_id="acp-1234"
+            prompt="hello", worktree="/tmp/wt", max_turns=10, job_id="nuttyum-1234"
         )
         self.assertEqual(cmd[0], "vibe")
         self.assertIn("hello", cmd)
@@ -32,7 +32,7 @@ class TestAgents(unittest.TestCase):
     def test_codex_command_interpolation(self) -> None:
         a = self.agents["codex"]
         cmd = a.build_command(
-            prompt="do work", worktree="/tmp/wt", max_turns=15, job_id="acp-5678"
+            prompt="do work", worktree="/tmp/wt", max_turns=15, job_id="nuttyum-5678"
         )
         self.assertEqual(cmd[0], "codex")
         self.assertIn("exec", cmd)
@@ -51,8 +51,8 @@ class TestAgents(unittest.TestCase):
             name="vibe", role="", cost="", exec="echo",
             args=["{job_id}", "{prompt}"],
         )
-        cmd = a2.build_command(prompt="p", worktree="w", max_turns=5, job_id="acp-xyz")
-        self.assertEqual(cmd[1], "acp-xyz")
+        cmd = a2.build_command(prompt="p", worktree="w", max_turns=5, job_id="nuttyum-xyz")
+        self.assertEqual(cmd[1], "nuttyum-xyz")
         self.assertEqual(cmd[2], "p")
 
 

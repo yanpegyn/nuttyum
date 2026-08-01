@@ -17,7 +17,7 @@ class TestMerge(IntegrationTestCase):
         result = await self.delegate(
             "vibe",
             "Create a file called it_merge_target.txt with the text merged-ok. "
-            "Then call acp_done.",
+            "Then call nuttyum_done.",
         )
         job_id = result["job_id"]
         final = await self.wait_done(job_id, timeout=120)
@@ -30,7 +30,7 @@ class TestMerge(IntegrationTestCase):
 
         # Merge the branch into main
         merge_result = await call_tool(
-            self.client, "acp_merge", {"job_id": job_id, "target_branch": "main"}
+            self.client, "nuttyum_merge", {"job_id": job_id, "target_branch": "main"}
         )
         self.assertTrue(merge_result["ok"], f"merge failed: {merge_result}")
 

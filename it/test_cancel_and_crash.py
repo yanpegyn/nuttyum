@@ -15,7 +15,7 @@ class TestCancel(IntegrationTestCase):
         result = await self.delegate(
             "vibe",
             "Write a Python script that prints the first 10000 prime numbers. "
-            "Save it as primes.py with full documentation. Then call acp_done.",
+            "Save it as primes.py with full documentation. Then call nuttyum_done.",
         )
         job_id = result["job_id"]
 
@@ -24,7 +24,7 @@ class TestCancel(IntegrationTestCase):
         await asyncio.sleep(3)
 
         cancel_result = await call_tool(
-            self.client, "acp_cancel", {"job_id": job_id}
+            self.client, "nuttyum_cancel", {"job_id": job_id}
         )
         self.assertEqual(cancel_result["status"], "cancelled")
 
@@ -41,7 +41,7 @@ class TestCrashReconciliation(IntegrationTestCase):
             "vibe",
             "Write a very long Python script that implements a web server with "
             "routing, middleware, and template rendering. Save it as server.py. "
-            "Make it production-ready. Then call acp_done.",
+            "Make it production-ready. Then call nuttyum_done.",
         )
         job_id = result["job_id"]
         pid = result["pid"]

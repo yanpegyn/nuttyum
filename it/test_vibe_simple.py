@@ -14,7 +14,7 @@ class TestVibeSimple(IntegrationTestCase):
         result = await self.delegate(
             "vibe",
             "Create a file called it_vibe_simple.txt in the worktree with the text "
-            "integration-test-ok. Then call acp_done with a summary.",
+            "integration-test-ok. Then call nuttyum_done with a summary.",
         )
         job_id = result["job_id"]
         self.assertEqual(result["status"], "running")

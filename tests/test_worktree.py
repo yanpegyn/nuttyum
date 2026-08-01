@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from acp_bridge import worktree as wt
+from nuttyum import worktree as wt
 
 
 def _init_repo(path: Path) -> None:
@@ -23,29 +23,29 @@ def _init_repo(path: Path) -> None:
 
 class TestWorktree(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="acp_test_"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="nuttyum_test_"))
         _init_repo(self.tmp)
         self.worktrees_dir = self.tmp / ".worktrees"
         self.worktrees_dir.mkdir(exist_ok=True)
 
     def test_create_worktree(self) -> None:
-        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "acp-test1")
+        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "nuttyum-test1")
         self.assertTrue(wt_path.exists())
         self.assertTrue((wt_path / ".git").exists())
 
     def test_remove_worktree(self) -> None:
-        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "acp-test2")
-        msg = wt.remove_worktree(self.tmp, "acp-test2", wt_path)
+        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "nuttyum-test2")
+        msg = wt.remove_worktree(self.tmp, "nuttyum-test2", wt_path)
         self.assertFalse(wt_path.exists())
         # branch should be gone
         r = subprocess.run(
-            ["git", "branch", "--list", "acp/acp-test2"],
+            ["git", "branch", "--list", "nuttyum/nuttyum-test2"],
             cwd=self.tmp, capture_output=True, text=True,
         )
         self.assertEqual(r.stdout.strip(), "")
 
     def test_commit_worktree(self) -> None:
-        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "acp-test3")
+        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "nuttyum-test3")
         (wt_path / "marker.txt").write_text("hello")
         result = wt.commit_worktree(wt_path)
         # verify the commit exists with at least 2 commits (initial + snapshot)
@@ -55,10 +55,10 @@ class TestWorktree(unittest.TestCase):
         self.assertGreaterEqual(len(r.stdout.strip().splitlines()), 2)
 
     def test_merge_branch(self) -> None:
-        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "acp-test4")
+        wt_path = wt.create_worktree(self.tmp, self.worktrees_dir, "nuttyum-test4")
         (wt_path / "merged.txt").write_text("merged content")
         wt.commit_worktree(wt_path, message="test merge")
-        result = wt.merge_branch(self.tmp, "acp-test4", "main")
+        result = wt.merge_branch(self.tmp, "nuttyum-test4", "main")
         self.assertTrue(result["ok"], msg=result)
         self.assertTrue((self.tmp / "merged.txt").exists())
 

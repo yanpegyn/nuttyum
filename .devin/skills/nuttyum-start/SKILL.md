@@ -1,12 +1,12 @@
 ---
-name: acp-bridge-start
-description: Start the ACP Bridge MCP server (uv run acp serve) on http://127.0.0.1:8000/mcp, freeing the port if busy and verifying it is reachable.
+name: nuttyum-start
+description: Start the Nuttyum MCP server (uv run nuttyum serve) on http://127.0.0.1:8000/mcp, freeing the port if busy and verifying it is reachable.
 allowed-tools:
   - exec
   - read
 ---
 
-Start the ACP Bridge MCP server so that Devin Desktop, Vibe, and Codex can connect to `http://127.0.0.1:8000/mcp`.
+Start the Nuttyum MCP server so that Devin Desktop, Vibe, and Codex can connect to `http://127.0.0.1:8000/mcp`.
 
 ## Steps
 
@@ -25,10 +25,10 @@ Start the ACP Bridge MCP server so that Devin Desktop, Vibe, and Codex can conne
 2. **Start the bridge** as a backgrounded process from the project root (`C:\Users\pegyn\Projetos\ValidandoACPs`):
 
    ```powershell
-   uv run acp serve
+   uv run nuttyum serve
    ```
 
-   Use `timeout: 0` (background) so the server keeps running for the rest of the session. Do NOT wait for it to exit — `acp serve` is a long-running server.
+   Use `timeout: 0` (background) so the server keeps running for the rest of the session. Do NOT wait for it to exit — `nuttyum serve` is a long-running server.
 
 3. **Wait a couple of seconds** for the server to bind, then verify it is listening:
 
@@ -45,11 +45,11 @@ Start the ACP Bridge MCP server so that Devin Desktop, Vibe, and Codex can conne
    A `200` status or a JSON-RPC response means the bridge is up. A connection error means it failed to start — re-check the background shell output for the traceback.
 
 5. **Report** one of:
-   - `ACP Bridge is running at http://127.0.0.1:8000/mcp` (with the PID from `netstat`), or
-   - `ACP Bridge failed to start: <reason>` (with the last lines of the server log).
+   - `Nuttyum is running at http://127.0.0.1:8000/mcp` (with the PID from `netstat`), or
+   - `Nuttyum failed to start: <reason>` (with the last lines of the server log).
 
 ## Notes
 
 - Do NOT start a second bridge instance. The bridge is shared by Devin, Vibe, and Codex.
-- The SQLite store lives at `.worktrees/acp_bridge.sqlite3` and is reused across restarts.
-- If `uv run acp serve` exits immediately with an import error, run `uv sync` first and retry.
+- The SQLite store lives at `.worktrees/nuttyum.sqlite3` and is reused across restarts.
+- If `uv run nuttyum serve` exits immediately with an import error, run `uv sync` first and retry.

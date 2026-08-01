@@ -18,14 +18,14 @@ if (-not (Test-Bridge)) {
             Start-Sleep -Seconds 1
         }
     }
-    Start-Process -FilePath "uv" -ArgumentList "run acp serve" -WorkingDirectory $ProjectRoot -WindowStyle Hidden
+    Start-Process -FilePath "uv" -ArgumentList "run nuttyum serve" -WorkingDirectory $ProjectRoot -WindowStyle Hidden
     $timeout = 30
     while ($timeout -gt 0 -and -not (Test-Bridge)) {
         Start-Sleep -Milliseconds 500
         $timeout--
     }
-    if (-not (Test-Bridge)) { throw "ACP Bridge nao subiu em 15s" }
-    Write-Host "ACP Bridge iniciado em $BridgeUrl"
+    if (-not (Test-Bridge)) { throw "Nuttyum nao subiu em 15s" }
+    Write-Host "Nuttyum iniciado em $BridgeUrl"
 } else {
-    Write-Host "ACP Bridge ja estava rodando"
+    Write-Host "Nuttyum ja estava rodando"
 }

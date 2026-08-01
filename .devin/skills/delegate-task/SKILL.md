@@ -1,9 +1,9 @@
 ---
 name: delegate-task
-description: Delegate a task to an ACP agent (Vibe, Codex, or Devin) through the ACP Bridge and wait for the result.
+description: Delegate a task to an agent (Vibe, Codex, or Devin) through the Nuttyum and wait for the result.
 ---
 
-# ACP Bridge — Delegar uma tarefa
+# Nuttyum — Delegar uma tarefa
 
 ## When to use
 
@@ -13,14 +13,14 @@ description: Delegate a task to an ACP agent (Vibe, Codex, or Devin) through the
 
 ## Before you start
 
-1. Ensure the ACP Bridge is running at `http://127.0.0.1:8000/mcp`.
-   - If it is not running, invoke the `acp-bridge-start` skill or ask the user to run `uv run acp serve`.
+1. Ensure the Nuttyum is running at `http://127.0.0.1:8000/mcp`.
+   - If it is not running, invoke the `nuttyum-start` skill or ask the user to run `uv run nuttyum serve`.
    - Do NOT start the bridge yourself as the Core; the subprocess needs the user's terminal context.
-2. Verify the target agent is available with `acp_list_agents()` if you are unsure.
+2. Verify the target agent is available with `nuttyum_list_agents()` if you are unsure.
 
 ## Choose the agent and parameters
 
-Use these guidelines when calling `acp_delegate`:
+Use these guidelines when calling `nuttyum_delegate`:
 
 | Task | Agent | `task_type` | `complexity` |
 |---|---|---|---|
@@ -41,27 +41,27 @@ The `task` string is the only information the subagent receives. Make it self-co
 3. **Acceptance criteria**: what "done" means.
 4. **Constraints**: do not change X, keep Y compatible, use Z standard.
 5. **References**: relevant file paths, function names, tests to keep/pass.
-6. **Closing instruction**: "When you finish, call `acp_done` with a structured summary of what you did and which files you changed."
+6. **Closing instruction**: "When you finish, call `nuttyum_done` with a structured summary of what you did and which files you changed."
 
 ## Standard procedure
 
 ### 1. Delegate
 
-Call `acp_delegate` with the chosen `agent`, `task`, `task_type`, and `complexity`.
+Call `nuttyum_delegate` with the chosen `agent`, `task`, `task_type`, and `complexity`.
 
 ### 2. Wait
 
-Immediately call `acp_wait(job_id, max_wait_seconds=120, tail_lines=50)`.
+Immediately call `nuttyum_wait(job_id, max_wait_seconds=120, tail_lines=50)`.
 
-Do not poll `acp_status` in a loop — `acp_wait` handles that.
+Do not poll `nuttyum_status` in a loop — `nuttyum_wait` handles that.
 
 ### 3. Handle raised hands
 
 If the returned status is `waiting_for_answer`:
 
 1. Read `pending_question`.
-2. Call `acp_answer(job_id, your_answer)` with the missing information or decision.
-3. Call `acp_wait(job_id, ...)` again.
+2. Call `nuttyum_answer(job_id, your_answer)` with the missing information or decision.
+3. Call `nuttyum_wait(job_id, ...)` again.
 
 Repeat until the job reaches a terminal state.
 
@@ -70,19 +70,19 @@ Repeat until the job reaches a terminal state.
 When the job is terminal (`completed`, `failed`, or `cancelled`):
 
 1. Read `result`.
-2. If the result is insufficient or the job failed, call `acp_get_log(job_id, lines=100)` to inspect the log.
+2. If the result is insufficient or the job failed, call `nuttyum_get_log(job_id, lines=100)` to inspect the log.
 3. Decide the next step:
-   - If the work is good and you need a continuation, call `acp_redelegate(job_id, new_task)`.
-   - If you need a different angle, call `acp_delegate` again with a refined task.
+   - If the work is good and you need a continuation, call `nuttyum_redelegate(job_id, new_task)`.
+   - If you need a different angle, call `nuttyum_delegate` again with a refined task.
 
 ### 5. Merge or cleanup (optional)
 
-- To integrate the worktree branch into `main`, call `acp_merge(job_id)` only if the user approved or the change is trivial and safe.
-- To remove old worktrees and logs, call `acp_cleanup(older_than_seconds=60)`.
+- To integrate the worktree branch into `main`, call `nuttyum_merge(job_id)` only if the user approved or the change is trivial and safe.
+- To remove old worktrees and logs, call `nuttyum_cleanup(older_than_seconds=60)`.
 
 ## Common mistakes to avoid
 
-- Do not call `acp_status` in a loop — use `acp_wait`.
+- Do not call `nuttyum_status` in a loop — use `nuttyum_wait`.
 - Do not start the bridge yourself as the Core.
 - Do not merge work into `main` without user approval.
 - Do not call Devin CLI commands directly from the Core; always delegate to the `devin` agent.
@@ -91,9 +91,9 @@ When the job is terminal (`completed`, `failed`, or `cancelled`):
 
 ```json
 {
-  "acp_delegate": {
+  "nuttyum_delegate": {
     "agent": "vibe",
-    "task": "Create a file called report.md in the worktree with a summary of agents.toml. Then call acp_done with a short summary.",
+    "task": "Create a file called report.md in the worktree with a summary of agents.toml. Then call nuttyum_done with a short summary.",
     "task_type": "simple",
     "complexity": "low"
   }
@@ -101,7 +101,7 @@ When the job is terminal (`completed`, `failed`, or `cancelled`):
 
 // Then:
 {
-  "acp_wait": {
+  "nuttyum_wait": {
     "job_id": "<job_id>",
     "max_wait_seconds": 120,
     "tail_lines": 50

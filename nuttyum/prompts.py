@@ -1,4 +1,4 @@
-"""Prompt builders for ACP subagents."""
+"""Prompt builders for subagents."""
 
 from __future__ import annotations
 
@@ -6,31 +6,31 @@ from pathlib import Path
 
 
 def build_prompt(agent: str, task: str, job_id: str, worktree: Path, max_turns: int) -> str:
-    """Build the instruction prompt handed to an ACP subagent.
+    """Build the instruction prompt handed to a subagent.
 
     The prompt is intentionally identical across agents except for the name,
     so Vibe and Codex receive the same contract. Codex has no ``--max-turns``
     flag, so the budget is conveyed textually here.
     """
     return (
-        f"You are an ACP subagent named {agent} running in the git worktree {worktree} "
+        f"You are a subagent named {agent} running in the git worktree {worktree} "
         f"for job {job_id}.\n"
         f"Your task: {task}\n\n"
-        "You have access to an MCP server named `acp_bridge` with these tools:\n"
-        "- acp_raise_hand(job_id, question): ask the Core agent for help. Use this "
+        "You have access to an MCP server named `nuttyum` with these tools:\n"
+        "- nuttyum_raise_hand(job_id, question): ask the Core agent for help. Use this "
         "when the task is ambiguous, you are stuck, you need a decision, or an "
         "error repeats. Be specific: explain what you tried, what you expected, "
         "and what you need.\n"
-        "- acp_get_answer(job_id): read the Core's answer to your raised hand. "
+        "- nuttyum_get_answer(job_id): read the Core's answer to your raised hand. "
         "If it returns an empty answer, wait a few seconds and call it again "
         "until the answer appears.\n"
-        "- acp_done(job_id, result): call this when you finish the task. The "
+        "- nuttyum_done(job_id, result): call this when you finish the task. The "
         "`result` should be a structured summary: what you did, which files you "
         "changed, any tests you ran, and the final state.\n"
-        "- acp_get_log(job_id, lines=50): read the last N lines of your own log "
+        "- nuttyum_get_log(job_id, lines=50): read the last N lines of your own log "
         "if you need to debug output.\n\n"
         "Important:\n"
-        "- Do NOT start another ACP bridge server; the bridge is already running "
+        "- Do NOT start another Nuttyum server; the bridge is already running "
         "at http://127.0.0.1:8000/mcp and is shared by all agents. Just call its "
         "tools.\n"
         "- Stay inside the worktree. Do not run commands that affect files outside "
@@ -42,9 +42,9 @@ def build_prompt(agent: str, task: str, job_id: str, worktree: Path, max_turns: 
         "instead of guessing.\n\n"
         "Rules:\n"
         "1. Do everything inside the worktree.\n"
-        "2. If something is unclear, ask the Core via acp_raise_hand.\n"
-        "3. After raising your hand, poll acp_get_answer until you get the answer.\n"
-        "4. When the task is complete, call acp_done with a structured summary.\n"
-        "5. If you encounter an unexpected error, describe it in acp_raise_hand "
+        "2. If something is unclear, ask the Core via nuttyum_raise_hand.\n"
+        "3. After raising your hand, poll nuttyum_get_answer until you get the answer.\n"
+        "4. When the task is complete, call nuttyum_done with a structured summary.\n"
+        "5. If you encounter an unexpected error, describe it in nuttyum_raise_hand "
         "and wait for guidance.\n"
     )

@@ -17,11 +17,11 @@ class TestParallel(IntegrationTestCase):
 
     async def test_delegate_parallel_two_vibe_jobs(self) -> None:
         tasks = json.dumps([
-            {"agent": "vibe", "task": "Create a file called it_parallel_a.txt with the text aa. Then call acp_done."},
-            {"agent": "vibe", "task": "Create a file called it_parallel_b.txt with the text bb. Then call acp_done."},
+            {"agent": "vibe", "task": "Create a file called it_parallel_a.txt with the text aa. Then call nuttyum_done."},
+            {"agent": "vibe", "task": "Create a file called it_parallel_b.txt with the text bb. Then call nuttyum_done."},
         ])
         result = await call_tool(
-            self.client, "acp_delegate_parallel", {"tasks": tasks}
+            self.client, "nuttyum_delegate_parallel", {"tasks": tasks}
         )
         jobs = result["jobs"]
         self.assertEqual(len(jobs), 2)

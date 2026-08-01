@@ -27,10 +27,10 @@ class TestVibeRaiseHand(IntegrationTestCase):
             result = await self.delegate(
                 "vibe",
                 "You must ask the Core agent what filename to use before creating any file. "
-                "Call acp_raise_hand with job_id and the question: what filename should I create? "
-                "Then poll acp_get_answer until you get the answer. "
+                "Call nuttyum_raise_hand with job_id and the question: what filename should I create? "
+                "Then poll nuttyum_get_answer until you get the answer. "
                 "Then create that file with the content handshake-done. "
-                "Then call acp_done.",
+                "Then call nuttyum_done.",
             )
             job_id = result["job_id"]
 
