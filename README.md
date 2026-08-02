@@ -1,6 +1,42 @@
-# Nuttyum
+# Nuttyum 🜛
 
-Ponte MCP para comunicação e orquestração de ferramentas de IA CLI integradas no ACP do Devin Desktop.
+> **nuntium** *(latim)* — *substantivo neutro, acusativo de `nuntius`*: **mensagem, mensageiro, aquele que traz notícias.**
+>
+> O nome **Nuttyum** é uma homenagem ao papel do bridge: ser o *mensageiro* que leva tarefas da IA Core até os agentes delegados (Vibe, Codex, Devin CLI) e traz de volta os resultados. Créditos ao meu mano [@RubensCastelani](https://github.com/RubensCastelani) pela ideia do nome. 🜛
+>
+> **Curiosidade:** depois de termos escolhido o nome, descobrimos o projeto [speedyfoxai/nuntius-mcp](https://github.com/speedyfoxai/nuntius-mcp), com uma ideia e nome muito parecidos (`nuntius` é a forma nominativa da mesma raiz latina). Coincidência feliz — parece que a metáfora do *mensageiro* se impôs. 😊
+
+## O que é 🤔
+
+O **Nuttyum** é uma **ponte MCP** (Model Context Protocol) que permite a uma **IA Core** **delegar e orquestrar tarefas** para outros agentes de IA em CLI — **Vibe**, **Codex** e o próprio **Devin CLI** — que correm como subprocessos isolados no teu próprio ambiente.
+
+> 💡 **A Core é só uma sugestão.** O exemplo principal usa o [Devin Desktop](https://devin.ai) como Core, mas dentro do Devin Desktop podes escolher **outra IA via ACP** (Agent Client Protocol) para fazer esse papel. Qualquer cliente que fale MCP e consiga chamar as tools do bridge pode ser a Core. E atenção: o **Devin CLI** é também um dos agentes delegáveis — não tem de ser a Core.
+
+Em vez de a IA Core fazer tudo sozinha, ela **delega** trabalho isolável a agentes mais baratos/rápidos (Vibe) ou mais profundos (Codex, Devin CLI), acompanha o progresso, responde a pedidos de ajuda ("mão levantada") e integra os resultados — tudo através de um único servidor MCP partilhado por todos os clientes.
+
+### Para quê serve 🎯
+
+- **Distribuir trabalho** entre vários agentes de IA com perfis e custos diferentes (cheap vs. expensive, rápido vs. profundo).
+- **Isolar cada tarefa** num `git worktree` próprio — sem risco de os agentes pisarem uns nos outros nem no repo principal.
+- **Manter estado persistente** (SQLite) de jobs, perguntas, respostas e resultados — sobrevive a reinícios do bridge.
+- **Comunicação bidirecional** Core ↔ subagente: o agente pode "levantar a mão" e pedir esclarecimento; a Core responde sem interromper o fluxo.
+- **Auto-seleção de modelo** por tipo de tarefa e complexidade, com cache incremental de pricing e benchmarks do OpenRouter.
+- **Observabilidade** completa: logs, duração, `cost_tier`, sumários por agente.
+
+### Como funciona ⚙️
+
+```mermaid
+flowchart LR
+    Core["🧠 IA Core<br/>(qualquer cliente MCP)"] <-->|"MCP · Streamable HTTP<br/>delegate / wait / answer / merge ..."| Bridge["🜛 Nuttyum<br/>bridge"]
+    Bridge -->|subprocesso| Vibe["⚡ Vibe<br/>(cheap, rápido)"]
+    Bridge -->|subprocesso| Codex["🔬 Codex<br/>(deep, caro)"]
+    Bridge -->|subprocesso| Devin["🤖 Devin CLI<br/>(deep)"]
+    Vibe -.-> WT["📂 git worktree isolado"]
+    Codex -.-> WT
+    Devin -.-> WT
+```
+
+Cada delegação cria um job, um worktree e um subprocesso. O Nuttyum expõe ~20 tools para delegar, esperar, cancelar, pausar, responder, fazer merge e limpar. Tudo corre em `127.0.0.1` — sem sair da tua máquina.
 
 ## O que já funciona
 
