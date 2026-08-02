@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nuttyum — Model Rankings</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --bg-card: #161b22;
+  --bg-hover: #1c2330;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-dim: #8b949e;
+  --devin: #e94560;
+  --codex: #3884ff;
+  --vibe: #a371f7;
+  --other: #2d4a6b;
+  --green: #3fb950;
+  --yellow: #d29922;
+  --red: #f85149;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg); color: var(--text); padding: 20px;
+}
+h1 { font-size: 1.5rem; margin-bottom: 4px; }
+.subtitle { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 16px; }
+.summary {
+  display: flex; gap: 20px; margin-bottom: 16px; flex-wrap: wrap;
+}
+.summary-card {
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px 20px; min-width: 120px;
+}
+.summary-card .label { color: var(--text-dim); font-size: 0.75rem; text-transform: uppercase; }
+.summary-card .value { font-size: 1.4rem; font-weight: 600; margin-top: 2px; }
+
+/* Tabs */
+.tabs {
+  display: flex; gap: 4px; margin-bottom: 12px; flex-wrap: wrap;
+}
+.tab {
+  background: var(--bg-card); border: 1px solid var(--border);
+  color: var(--text-dim); padding: 8px 16px; border-radius: 8px;
+  cursor: pointer; font-size: 0.85rem; transition: all 0.15s;
+}
+.tab:hover { background: var(--bg-hover); color: var(--text); }
+.tab.active {
+  background: var(--codex); color: #fff; border-color: var(--codex);
+}
+
+/* Filters */
+.filters {
+  display: flex; gap: 12px; margin-bottom: 12px; align-items: center; flex-wrap: wrap;
+}
+.filters label { color: var(--text-dim); font-size: 0.8rem; }
+.filters select, .filters input {
+  background: var(--bg-card); border: 1px solid var(--border);
+  color: var(--text); padding: 6px 10px; border-radius: 6px; font-size: 0.85rem;
+}
+.filters input[type="text"] { width: 200px; }
+
+/* Table */
+table {
+  width: 100%; border-collapse: collapse;
+  background: var(--bg-card); border-radius: 8px; overflow: hidden;
+}
+th, td {
+  padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border);
+  font-size: 0.85rem; white-space: nowrap;
+}
+th {
+  background: #0d1117; color: var(--text-dim); font-weight: 600;
+  text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.5px;
+  cursor: pointer; user-select: none;
+}
+th:hover { color: var(--text); }
+th.sorted { color: var(--codex); }
+th.sorted::after { content: " ▼"; font-size: 0.6rem; }
+th.sorted.asc::after { content: " ▲"; }
+tr:hover { background: var(--bg-hover); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Agent badges */
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 12px;
+  font-size: 0.7rem; font-weight: 600; text-transform: uppercase;
+}
+.badge-devin { background: var(--devin); color: #fff; }
+.badge-codex { background: var(--codex); color: #fff; }
+.badge-vibe { background: var(--vibe); color: #fff; }
+.badge-other { background: var(--other); color: #fff; }
+
+/* Score bars */
+.bar-cell { position: relative; min-width: 80px; }
+.bar-bg {
+  background: var(--border); border-radius: 4px; height: 18px;
+  overflow: hidden; position: relative;
+}
+.bar-fill {
+  height: 100%; border-radius: 4px; transition: width 0.3s;
+}
+.bar-label {
+  position: absolute; top: 0; left: 8px; line-height: 18px;
+  font-size: 0.75rem; font-weight: 600; color: var(--text);
+}
+.score-high .bar-fill { background: var(--green); }
+.score-mid .bar-fill { background: var(--yellow); }
+.score-low .bar-fill { background: var(--red); }
+
+.empty {
+  text-align: center; padding: 40px; color: var(--text-dim);
+}
+.error {
+  background: #3d1014; border: 1px solid var(--red); border-radius: 8px;
+  padding: 16px; margin-bottom: 16px; color: var(--red);
+}
+</style>
+</head>
+<body>
+
+<h1>Model Rankings</h1>
+<div class="subtitle" id="subtitle">Loading…</div>
+
+<div class="summary" id="summary" style="display:none">
+  <div class="summary-card"><div class="label">Models</div><div class="value" id="sum-models">—</div></div>
+  <div class="summary-card"><div class="label">Agents</div><div class="value" id="sum-agents">—</div></div>
+  <div class="summary-card"><div class="label">Generated</div><div class="value" id="sum-date" style="font-size:0.9rem">—</div></div>
+</div>
+
+<div class="tabs" id="tabs"></div>
+
+<div class="filters">
+  <label>Agent:</label>
+  <select id="filter-agent"><option value="">All</option></select>
+  <label>Search:</label>
+  <input type="text" id="filter-search" placeholder="Filter by slug or name…">
+  <label><input type="checkbox" id="filter-priced"> Only with pricing</label>
+  <label><input type="checkbox" id="filter-benchmarks"> Only with benchmarks</label>
+</div>
+
+<div id="error-box" style="display:none" class="error"></div>
+
+<table id="table" style="display:none">
+  <thead><tr id="thead"></tr></thead>
+  <tbody id="tbody"></tbody>
+</table>
+<div id="empty-state" class="empty" style="display:none">
+  No data. Run <code>uv run nuttyum discover --force</code> first.
+</div>
+
+<script>
+let MODELS = [];
+let SORT_KEY = 'cost_benefit';
+let SORT_ASC = false;
+
+const TABS = [
+  { key: 'overall',      label: 'Overall',      get: m => {
+    const caps = m.capabilities || {};
+    const vals = [caps.reasoning, caps.code_quality, caps.tool_use].filter(v => v != null);
+    return vals.length ? vals.reduce((a,b) => a+b, 0) / vals.length : null;
+  }, desc: 'Average of reasoning + code_quality + tool_use' },
+  { key: 'code_quality', label: 'Coding',       get: m => (m.capabilities||{}).code_quality,  desc: 'Code quality benchmark' },
+  { key: 'reasoning',    label: 'Reasoning',     get: m => (m.capabilities||{}).reasoning,     desc: 'Reasoning benchmark' },
+  { key: 'tool_use',     label: 'Tool Use',      get: m => (m.capabilities||{}).tool_use,      desc: 'Tool use / agentic benchmark' },
+  { key: 'cost_benefit', label: 'Cost/Benefit',  get: m => m.cost_benefit,                     desc: 'code_quality / completion_per_mt (higher = better)' },
+  { key: 'context',      label: 'Context',       get: m => m.context_window,                   desc: 'Context window size (tokens)' },
+  { key: 'price_out',    label: 'Price (Out)',   get: m => (m.pricing||{}).completion_per_mt,  desc: 'Completion price per MTok (lower = better)' },
+  { key: 'price_in',     label: 'Price (In)',    get: m => (m.pricing||{}).prompt_per_mt,       desc: 'Prompt price per MTok (lower = better)' },
+];
+
+const COLUMNS = [
+  { key: 'rank',         label: '#',         render: (m, i) => i + 1, sort: (a,b) => 0 },
+  { key: 'slug',         label: 'Slug',       render: m => `<strong>${esc(m.slug)}</strong>`, sort: (a,b) => a.slug.localeCompare(b.slug) },
+  { key: 'agent',        label: 'Agent',      render: m => `<span class="badge badge-${agentClass(m.agent)}">${esc(m.agent)}</span>`, sort: (a,b) => a.agent.localeCompare(b.agent) },
+  { key: 'description',  label: 'Description',render: m => esc(m.description || ''), sort: (a,b) => (a.description||'').localeCompare(b.description||'') },
+  { key: 'context',      label: 'Context',    render: m => fmtCtx(m.context_window), sort: (a,b) => (a.context_window||0)-(b.context_window||0) },
+  { key: 'price_in',     label: 'In $/MTok',   render: m => fmtPrice((m.pricing||{}).prompt_per_mt), sort: (a,b) => ((a.pricing||{}).prompt_per_mt||0)-((b.pricing||{}).prompt_per_mt||0) },
+  { key: 'price_out',    label: 'Out $/MTok',  render: m => fmtPrice((m.pricing||{}).completion_per_mt), sort: (a,b) => ((a.pricing||{}).completion_per_mt||0)-((b.pricing||{}).completion_per_mt||0) },
+  { key: 'reasoning',    label: 'Reason',      render: m => scoreBar((m.capabilities||{}).reasoning), sort: (a,b) => ((a.capabilities||{}).reasoning||0)-((b.capabilities||{}).reasoning||0) },
+  { key: 'code_quality', label: 'Code',        render: m => scoreBar((m.capabilities||{}).code_quality), sort: (a,b) => ((a.capabilities||{}).code_quality||0)-((b.capabilities||{}).code_quality||0) },
+  { key: 'tool_use',     label: 'Tool',        render: m => scoreBar((m.capabilities||{}).tool_use), sort: (a,b) => ((a.capabilities||{}).tool_use||0)-((b.capabilities||{}).tool_use||0) },
+  { key: 'cost_benefit', label: 'Cost/Ben',   render: m => m.cost_benefit != null ? m.cost_benefit.toFixed(2) : '—', sort: (a,b) => (a.cost_benefit||0)-(b.cost_benefit||0) },
+];
+
+function esc(s) { return String(s||'').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
+function agentClass(a) { return ({devin:'devin',codex:'codex',vibe:'vibe'}[a]) || 'other'; }
+function fmtCtx(v) {
+  if (!v) return '—';
+  if (v >= 1_000_000) return (v/1_000_000).toFixed(1) + 'M';
+  if (v >= 1_000) return (v/1_000).toFixed(0) + 'K';
+  return String(v);
+}
+function fmtPrice(v) {
+  if (v == null) return '—';
+  if (v === 0) return '<span style="color:var(--green)">Free</span>';
+  return '$' + v.toFixed(2);
+}
+function scoreBar(v) {
+  if (v == null) return '—';
+  const pct = (v / 5) * 100;
+  const cls = v >= 4 ? 'score-high' : v >= 3 ? 'score-mid' : 'score-low';
+  return `<div class="bar-cell ${cls}"><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div><div class="bar-label">${v.toFixed(1)}</div></div>`;
+}
+
+function buildTabs() {
+  const container = document.getElementById('tabs');
+  container.innerHTML = '';
+  for (const tab of TABS) {
+    const el = document.createElement('div');
+    el.className = 'tab' + (tab.key === SORT_KEY ? ' active' : '');
+    el.textContent = tab.label;
+    el.title = tab.desc;
+    el.onclick = () => { SORT_KEY = tab.key; SORT_ASC = false; render(); };
+    container.appendChild(el);
+  }
+}
+
+function buildHeader() {
+  const tr = document.getElementById('thead');
+  tr.innerHTML = '';
+  for (const col of COLUMNS) {
+    const th = document.createElement('th');
+    th.textContent = col.label;
+    if (col.key === SORT_KEY) th.classList.add('sorted');
+    if (SORT_ASC) th.classList.add('asc');
+    th.onclick = () => {
+      if (SORT_KEY === col.key) { SORT_ASC = !SORT_ASC; }
+      else { SORT_KEY = col.key; SORT_ASC = false; }
+      render();
+    };
+    tr.appendChild(th);
+  }
+}
+
+function getSortValue(m) {
+  const tab = TABS.find(t => t.key === SORT_KEY);
+  if (tab) return tab.get(m);
+  const col = COLUMNS.find(c => c.key === SORT_KEY);
+  if (col) return null; // handled by col.sort
+  return null;
+}
+
+function render() {
+  buildTabs();
+  buildHeader();
+
+  // Filter
+  const agentFilter = document.getElementById('filter-agent').value;
+  const search = document.getElementById('filter-search').value.toLowerCase();
+  const onlyPriced = document.getElementById('filter-priced').checked;
+  const onlyBench = document.getElementById('filter-benchmarks').checked;
+
+  let filtered = MODELS.filter(m => {
+    if (agentFilter && m.agent !== agentFilter) return false;
+    if (search && !m.slug.toLowerCase().includes(search) && !(m.description||'').toLowerCase().includes(search)) return false;
+    if (onlyPriced && (!m.pricing || !m.pricing.completion_per_mt)) return false;
+    if (onlyBench && (!m.capabilities || !m.capabilities.code_quality)) return false;
+    return true;
+  });
+
+  // Sort by tab metric (default), or by clicked column
+  const tab = TABS.find(t => t.key === SORT_KEY);
+  if (tab) {
+    filtered.sort((a, b) => {
+      const va = tab.get(a), vb = tab.get(b);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      return SORT_ASC ? va - vb : vb - va;
+    });
+  } else {
+    const col = COLUMNS.find(c => c.key === SORT_KEY);
+    if (col && col.sort) {
+      filtered.sort((a, b) => SORT_ASC ? -col.sort(a,b) : col.sort(a,b));
+    }
+  }
+
+  // Render rows
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  for (let i = 0; i < filtered.length; i++) {
+    const m = filtered[i];
+    const tr = document.createElement('tr');
+    for (const col of COLUMNS) {
+      const td = document.createElement('td');
+      if (['context','price_in','price_out','reasoning','code_quality','tool_use','cost_benefit','rank'].includes(col.key)) {
+        td.classList.add('num');
+      }
+      td.innerHTML = col.render(m, i);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+
+  document.getElementById('table').style.display = filtered.length ? '' : 'none';
+  document.getElementById('empty-state').style.display = filtered.length ? 'none' : '';
+}
+
+async function init() {
+  try {
+    const resp = await fetch('/api/rankings');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    MODELS = data.models || [];
+
+    // Summary
+    document.getElementById('sum-models').textContent = MODELS.length;
+    const agents = [...new Set(MODELS.map(m => m.agent))];
+    document.getElementById('sum-agents').textContent = agents.length;
+    document.getElementById('sum-date').textContent = data.generated_at
+      ? new Date(data.generated_at).toLocaleString()
+      : '—';
+    document.getElementById('summary').style.display = 'flex';
+    document.getElementById('subtitle').textContent =
+      `${MODELS.length} models across ${agents.length} agents`;
+
+    // Agent filter dropdown
+    const sel = document.getElementById('filter-agent');
+    for (const a of agents.sort()) {
+      const opt = document.createElement('option');
+      opt.value = a; opt.textContent = a;
+      sel.appendChild(opt);
+    }
+
+    // Wire filters
+    document.getElementById('filter-agent').onchange = render;
+    document.getElementById('filter-search').oninput = render;
+    document.getElementById('filter-priced').onchange = render;
+    document.getElementById('filter-benchmarks').onchange = render;
+
+    render();
+  } catch (err) {
+    document.getElementById('error-box').style.display = '';
+    document.getElementById('error-box').textContent = 'Error: ' + (err.message || err);
+    document.getElementById('subtitle').textContent = 'Failed to load';
+    document.getElementById('empty-state').style.display = '';
+  }
+}
+
+init();
+</script>
+</body>
+</html>

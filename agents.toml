@@ -1,0 +1,60 @@
+# Nuttyum — declarative agent definitions
+# Loaded by nuttyum.agents with tomllib (stdlib).
+# Placeholders interpolated in `args`: {prompt}, {worktree}, {max_turns}, {job_id}
+
+[agents.vibe]
+role = "junior_rapid"
+cost = "cheap"
+exec = "vibe"
+args = ["-p", "{prompt}", "--workdir", "{worktree}", "--auto-approve", "--trust", "--max-turns", "{max_turns}", "--output", "text"]
+use_for = ["simples", "exploracao", "scaffolding", "refatoracoes_pequenas"]
+limits = "pode errar; exige orientacao"
+# Vibe is free (no per-token pricing). Override discovered pricing.
+pricing = { prompt_per_mt = 0.0, completion_per_mt = 0.0 }
+
+[agents.codex]
+role = "specialist_deep"
+cost = "expensive"
+exec = "codex"
+# --dangerously-bypass-approvals-and-sandbox is required on Windows because
+# codex-windows-sandbox-setup.exe is missing in codex-cli 0.145, which makes
+# -s workspace-write fail on every apply_patch/exec call. The worktree itself
+# already provides filesystem isolation, so this is acceptable for the bridge.
+args = ["exec", "-C", "{worktree}", "--dangerously-bypass-approvals-and-sandbox", "{prompt}"]
+use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil"]
+limits = "use com moderacao por custo"
+
+[agents.devin]
+role = "specialist_deep"
+cost = "expensive"
+exec = "devin"
+# -p: non-interactive mode (print response and exit)
+# --permission-mode bypass: auto-approve all tool calls (no one to prompt)
+# --respect-workspace-trust false: skip trust prompt in scripts/CI
+# No --max-turns flag exists; turn budget goes in the prompt only.
+# MCP config is in .devin/mcp_config.json (committed, present in worktrees).
+# The bridge sets cwd=worktree, so Devin uses the worktree as its workspace.
+args = ["-p", "{prompt}", "--permission-mode", "bypass", "--respect-workspace-trust", "false"]
+use_for = ["features_grandes", "raciocinio_complexo", "debug_dificil", "arquitetura"]
+limits = "use com moderacao por custo"
+
+# -- Manual benchmarks ---------------------------------------------------------
+# Capabilities for models without OpenRouter matches (e.g. Cognition proprietary).
+# Scale: 1-5 (same as OpenRouter). Source: Cognition coding benchmark results.
+# FrontierCode → code_quality, Terminal-Bench → tool_use, SWE-Bench → reasoning.
+# Used as fallback by `nuttyum discover` when OpenRouter has no match.
+
+[benchmarks.swe-1-7]
+capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }
+
+[benchmarks.swe-1-7-medium]
+capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }
+
+[benchmarks.swe-1-7-lightning]
+capabilities = { reasoning = 4.1, code_quality = 2.7, tool_use = 4.3 }
+
+[benchmarks.swe-1-6]
+capabilities = { reasoning = 3.3, code_quality = 1.4, tool_use = 2.6 }
+
+[benchmarks.swe-1-6-fast]
+capabilities = { reasoning = 3.3, code_quality = 1.4, tool_use = 2.6 }
