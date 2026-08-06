@@ -144,7 +144,7 @@ def _run_discover(args: argparse.Namespace) -> None:
 
     from .discover import is_cache_valid, run_discover, run_verify
 
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parent.parent.parent
     agents_toml = root / "agents.toml"
     worktrees_dir = root / ".worktrees"
     worktrees_dir.mkdir(exist_ok=True)

@@ -13,7 +13,7 @@ try:
 except ImportError:  # pragma: no cover
     import tomli as tomllib  # type: ignore[no-redef]
 
-_DISCOVERED_TOML = Path(__file__).resolve().parent.parent / ".worktrees" / "agents.discovered.toml"
+_DISCOVERED_TOML = Path(__file__).resolve().parent.parent.parent / ".worktrees" / "agents.discovered.toml"
 _RANKINGS_HTML = Path(__file__).resolve().parent / "rankings.html"
 
 

@@ -301,7 +301,7 @@ def create_bridge(
     db_path: Path | None = None,
     agents_path: Path | None = None,
 ) -> tuple[FastMCP, Bridge]:
-    root = root or Path(__file__).resolve().parent.parent
+    root = root or Path(__file__).resolve().parent.parent.parent
     worktrees_dir = worktrees_dir or (root / ".worktrees")
     worktrees_dir.mkdir(exist_ok=True)
     db_path = db_path or (worktrees_dir / "nuttyum.sqlite3")
